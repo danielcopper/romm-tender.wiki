@@ -1,1 +1,7 @@
-Welcome to the decky-romm-sync wiki!
+# decky-romm-sync Wiki
+
+Developer documentation for the decky-romm-sync Decky Loader plugin.
+
+## Pages
+
+- [[Steam Remote Play and Cross-Device Shortcuts]] — How Steam's Remote Play protocol affects non-Steam shortcuts, and what the plugin does about it
