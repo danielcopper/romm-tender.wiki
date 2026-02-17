@@ -22,6 +22,7 @@ What users observe is Steam's **In-Home Streaming / Remote Play discovery protoc
 Steam clients periodically broadcast UDP packets on port 27036 to discover other Steam instances on the local network. When two clients running under the same Steam account find each other, they negotiate a TCP control connection.
 
 The discovery broadcast uses `CMsgRemoteClientBroadcastStatus` protobuf messages containing:
+
 - Machine name, OS type, Steam universe
 - Available apps and their streaming capabilities
 - User session information
@@ -34,13 +35,13 @@ After discovery, the two clients establish a persistent TCP connection. Over thi
 
 The `ShortcutInfo` protobuf message (from `steammessages_remoteclient.proto`) includes:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `name` | string | Display name of the shortcut |
-| `icon` | string | Icon data hash (not the full image file) |
-| `categories` | repeated string | Steam collection names the shortcut belongs to |
-| `exepath` | string | Path to the executable on the source machine |
-| `launch_options` | string | Launch options string |
+| Field            | Type            | Description                                    |
+| ---------------- | --------------- | ---------------------------------------------- |
+| `name`           | string          | Display name of the shortcut                   |
+| `icon`           | string          | Icon data hash (not the full image file)       |
+| `categories`     | repeated string | Steam collection names the shortcut belongs to |
+| `exepath`        | string          | Path to the executable on the source machine   |
+| `launch_options` | string          | Launch options string                          |
 
 ### What Is NOT Transmitted
 
@@ -51,6 +52,7 @@ The `ShortcutInfo` protobuf message (from `steammessages_remoteclient.proto`) in
 ### Ephemeral Nature
 
 The remote shortcuts exist only as long as the TCP control connection is alive. They are **not persisted** to the remote machine's `shortcuts.vdf`. When the source machine:
+
 - Goes to sleep
 - Shuts down
 - Disconnects from the network
@@ -61,11 +63,13 @@ The remote shortcuts exist only as long as the TCP control connection is alive. 
 ### No Per-Shortcut Opt-Out
 
 Steam advertises **all** non-Steam shortcuts to remote clients. There is no:
+
 - Per-shortcut toggle to exclude from streaming
 - API call to hide specific shortcuts from advertisement
 - Steam setting to selectively disable shortcut sharing
 
 The only options are:
+
 - Disable Remote Play entirely (Settings > Remote Play > uncheck "Enable Remote Play")
 - Disable it per-device in Remote Play settings
 
@@ -88,8 +92,8 @@ Each `SteamAppOverview` object has a `per_client_data` array containing entries 
 
 ```typescript
 interface PerClientData {
-  clientid: string;       // Unique client identifier
-  client_name: string;    // Machine name (e.g. "steamdeck", "htpc")
+  clientid: string; // Unique client identifier
+  client_name: string; // Machine name (e.g. "steamdeck", "htpc")
   display_status: number; // App status on that client
   // ... other fields
 }
@@ -103,15 +107,25 @@ Returns only the local machine's `per_client_data` entry. If this is `undefined`
 
 ## What the Plugin Does
 
-### DangerZone Protection
+### Machine-Scoped Collections
 
-The DangerZone removal operations (per-platform removal, remove all RomM shortcuts, remove all non-Steam games) filter out remote streaming phantom shortcuts before performing removals. This prevents the plugin from attempting to remove shortcuts it doesn't own, which could cause errors or unexpected behavior.
+Collections are named with the machine hostname, e.g. `"RomM: Nintendo 64 (steamdeck)"`. Since Steam Cloud syncs collections across devices, this prevents collection name collisions between machines. Each machine's collections are clearly attributed.
 
-Implementation uses `collectionStore.localGamesCollection` cross-referenced with the shortcut registry to ensure only locally-managed shortcuts are removed.
+### What We Tried and Removed
 
-### Device Availability Labels (Planned)
+We investigated two approaches for programmatic detection of remote phantoms:
 
-The game detail panel will show device availability information when a shortcut is detected as originating from a remote device via `per_client_data`. For example: "Available on: Steam Deck" when the shortcut is being streamed from a Steam Deck.
+1. **`collectionStore.localGamesCollection`** — Was supposed to contain only locally-created shortcuts, allowing us to filter out remote phantoms in DangerZone and label them in the game detail panel. **In practice, this was unreliable** — it incorrectly marked local shortcuts as remote.
+
+2. **`SteamAppOverview.per_client_data`** — Was supposed to provide per-device metadata for each shortcut, allowing us to show which device a game came from. **This field is never populated for Non-Steam Shortcuts** — it only works for real Steam store games.
+
+Both approaches were removed. **Steam's native UI already handles this well**: remote phantom shortcuts show a "Stream" button instead of "Play", which clearly communicates that the game is available from another device.
+
+### DangerZone and Remote Phantoms
+
+DangerZone removal operations ("Remove All RomM Shortcuts", "Remove by Platform") use the **backend shortcut registry**, which is local-only. These operations can only affect shortcuts created by the plugin on the current machine. Remote streaming phantoms cannot be removed this way — and even if they could, they would reappear immediately since they're ephemeral entries from the live TCP connection.
+
+The "Remove Non-Steam Games" section shows all non-Steam apps visible to the current client, including remote phantoms. Removing a phantom has no lasting effect — it reappears as long as the source device is online.
 
 ## What Can't Be Controlled
 
