@@ -1,0 +1,273 @@
+# Save File Sync Architecture
+
+## Overview
+
+decky-romm-sync provides bidirectional save file synchronization between RetroDECK and a self-hosted RomM server. Saves are uploaded after play sessions and downloaded before game launch, enabling seamless multi-device play.
+
+The initial implementation covers **RetroArch per-game `.srm` saves only**. This includes all systems that use RetroArch cores via RetroDECK (NES, SNES, GB, GBC, GBA, Genesis, N64, PSX via RetroArch cores, Saturn, Dreamcast, PC Engine, and more). Standalone emulator saves (PCSX2, DuckStation, Dolphin, PPSSPP, melonDS, etc.) are deferred to Phase 7.
+
+## Device Registration
+
+Each machine running the plugin registers as a device with the RomM server. This allows RomM to track which device uploaded each save.
+
+**How it works**:
+1. On first use, the plugin generates a UUID v4 and stores it as `device_id` in `save_sync_state.json`
+2. The `device_id` persists across plugin restarts and is reused for all save operations
+3. When uploading saves, the `device_id` is included so RomM can attribute saves to the source machine
+
+**RomM account requirement**: Save games in RomM are tied to the authenticated user account. Users must use their own RomM account (not a shared/generic one) so saves are correctly attributed per user, per device.
+
+## Save File Discovery
+
+Save files are located using a predictable path pattern based on the system slug and ROM filename.
+
+### RetroArch .srm pattern
+
+All RetroArch cores save in a consistent location:
+
+```
+~/retrodeck/saves/{system}/{rom_name}.srm
+```
+
+Where:
+- `{system}` is the RetroDECK system directory name (e.g. `gba`, `snes`, `n64`, `psx`)
+- `{rom_name}` is the ROM filename without extension
+
+The backend resolves save paths by looking up the ROM's system slug in the platform config and constructing the expected `.srm` path. The file is checked for existence and its hash/mtime are read for comparison.
+
+### Supported systems
+
+| System | Save Path Example | Extension |
+| --- | --- | --- |
+| NES | `saves/nes/game.srm` | `.srm` |
+| SNES | `saves/snes/game.srm` | `.srm` |
+| Game Boy | `saves/gb/game.srm` | `.srm` |
+| Game Boy Color | `saves/gbc/game.srm` | `.srm` |
+| Game Boy Advance | `saves/gba/game.srm` | `.srm` |
+| Genesis / Mega Drive | `saves/genesis/game.srm` | `.srm` |
+| Master System | `saves/mastersystem/game.srm` | `.srm` |
+| Nintendo 64 | `saves/n64/game.srm` | `.srm` |
+| PlayStation (RetroArch) | `saves/psx/game.srm` | `.srm` |
+| Saturn | `saves/saturn/game.srm` | `.srm` |
+| Dreamcast | `saves/dreamcast/game.srm` | `.srm` |
+| PC Engine / TurboGrafx-16 | `saves/pcengine/game.srm` | `.srm` |
+| Neo Geo Pocket | `saves/ngp/game.srm` | `.srm` |
+| WonderSwan | `saves/wonderswan/game.srm` | `.srm` |
+| Atari Lynx | `saves/atarilynx/game.srm` | `.srm` |
+
+## Three-Way Conflict Detection
+
+Save sync uses a three-way comparison model rather than simple two-way timestamp comparison. This eliminates false conflicts and correctly identifies which side changed.
+
+### The three data points
+
+1. **Local file** — the current `.srm` file on disk. Identified by MD5 hash and filesystem mtime.
+2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_snapshot_hash`.
+3. **Server save** — the version stored on the RomM server. Identified by its content hash and `updated_at` timestamp.
+
+### Why three-way is better than two-way
+
+Two-way comparison (local mtime vs server `updated_at`) has problems:
+- Clock skew between devices causes incorrect "newer" decisions
+- Cannot distinguish "only I changed" from "both changed" — both look like a conflict
+- A file with a newer timestamp may not actually have different content (e.g. file was touched but not modified)
+
+Three-way comparison resolves these:
+
+| Local vs Snapshot | Server vs Snapshot | Result |
+| --- | --- | --- |
+| Same | Same | No changes, skip |
+| Different | Same | Local-only change, upload |
+| Same | Different | Server-only change, download |
+| Different | Different | True conflict, apply resolution mode |
+
+The snapshot acts as the common ancestor — changes are measured relative to the last known-good state.
+
+## Conflict Resolution Modes
+
+When a true conflict is detected (both local and server differ from the last-sync snapshot), the configured resolution mode determines what happens.
+
+### newest_wins (default)
+
+Compare the local file's mtime against the server save's `updated_at` timestamp. The more recent version wins. A configurable `clock_skew_tolerance_sec` (default: 5 seconds) prevents spurious conflicts when timestamps are nearly equal.
+
+**Example**: You play a game on your Steam Deck (save updated 10:30 PM), then later play on your HTPC without syncing first (save updated 11:15 PM). The HTPC save wins because it is newer.
+
+### always_upload
+
+Local saves always win. The local file is uploaded to the server regardless of what the server has. Use this if one device is the "primary" and others should always receive its saves.
+
+### always_download
+
+Server saves always win. The local file is overwritten with the server version. Use this if the server is the source of truth (e.g. you play on multiple devices and always want the most recently synced version).
+
+### ask_me
+
+The conflict is queued as a `PendingConflict` entry in `save_sync_state.json`. The Save Sync settings page in the QAM shows all pending conflicts with "Keep Local" and "Keep Server" buttons. The game can still be launched while conflicts are pending — the existing local save is used.
+
+## Sync Flows
+
+### Pre-launch sync
+
+Triggered automatically when a game starts (if `sync_before_launch` is enabled).
+
+1. `RegisterForAppLifetimeNotifications` fires with `bRunning: true`
+2. Session manager waits 500ms for `Router.MainRunningApp` to populate, then looks up the app ID in the cached `appId -> romId` map
+3. If this is a RomM shortcut, `preLaunchSync(romId)` is called on the backend
+4. Backend fetches server saves for the ROM, performs three-way comparison
+5. If server has a newer or different save and no conflict: download and replace local file, update snapshot hash
+6. If conflict: resolve per configured mode (or queue for "ask me")
+7. **Non-blocking**: sync failures do not prevent the game from launching. Errors are logged but the game proceeds with whatever local save exists.
+
+### Post-exit sync
+
+Triggered automatically when a game stops (if `sync_after_exit` is enabled).
+
+1. `RegisterForAppLifetimeNotifications` fires with `bRunning: false`
+2. Session manager calls `recordSessionEnd(romId)` for playtime, then `postExitSync(romId)`
+3. Backend reads the local save file, computes its MD5 hash
+4. If hash differs from `last_snapshot_hash`: the save was modified during play
+5. Three-way comparison with server version
+6. If no conflict: upload via `POST /api/saves`, update snapshot hash and `last_synced_at`
+7. If conflict: resolve per configured mode or queue
+8. Toast notification shown on success or conflict
+
+### Manual sync all
+
+User-initiated from the "Sync All Saves Now" button in Save Sync settings.
+
+1. Iterates all installed ROMs from the backend registry
+2. For each ROM with a save file on disk: performs three-way sync check
+3. Uploads/downloads as needed, reports total synced count and conflict count
+4. Useful as a bulk backup before uninstalling ROMs, or to catch up after offline play
+
+### Offline queue drain
+
+If the RomM server is unreachable when a post-exit sync is attempted:
+
+1. The changed save is noted locally (hash recorded, upload pending)
+2. On next successful server contact (next sync attempt, manual sync, or pre-launch), queued uploads are retried
+3. No data is lost — the local save file is never deleted due to a failed upload
+
+## Playtime Tracking
+
+### Local delta-based accumulation
+
+Playtime is tracked per-ROM in `save_sync_state.json` under `saves.<rom_id>.playtime_seconds`.
+
+Session tracking:
+1. `recordSessionStart(romId)`: backend notes the start timestamp
+2. During play, device suspend/resume events pause the timer (via `RegisterForOnSuspendRequest` / `RegisterForOnResumeFromSuspend`)
+3. `recordSessionEnd(romId)`: backend calculates `elapsed - paused_time` and adds the delta to accumulated `playtime_seconds`
+
+### Steam display
+
+Steam natively tracks playtime for non-Steam shortcuts. No additional work is needed — Steam's built-in tracking handles the display in the library.
+
+### RomM last_played
+
+After each play session, the backend updates the ROM's `last_played` timestamp on the RomM server. This keeps the RomM library sorted correctly by recent activity. When a RomM playtime API becomes available in the future, the locally accumulated `playtime_seconds` can be synced to RomM as well.
+
+## State Schema — save_sync_state.json
+
+Save sync state is stored in a separate file from the main `state.json` to avoid bloating the core state with per-ROM sync metadata.
+
+Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
+
+```json
+{
+  "device_id": "550e8400-e29b-41d4-a716-446655440000",
+  "saves": {
+    "42": {
+      "last_synced_at": "2026-02-17T10:30:00Z",
+      "last_snapshot_hash": "d41d8cd98f00b204e9800998ecf8427e",
+      "server_save_id": 123,
+      "playtime_seconds": 7200
+    }
+  },
+  "pending_conflicts": [
+    {
+      "rom_id": 42,
+      "file_path": "saves/gba/game.srm",
+      "local_hash": "abc123...",
+      "local_mtime": "2026-02-17T10:30:00Z",
+      "server_hash": "def456...",
+      "server_updated_at": "2026-02-17T09:15:00Z",
+      "server_save_id": 456,
+      "detected_at": "2026-02-17T10:31:00Z"
+    }
+  ],
+  "settings": {
+    "conflict_mode": "newest_wins",
+    "sync_before_launch": true,
+    "sync_after_exit": true,
+    "clock_skew_tolerance_sec": 5
+  }
+}
+```
+
+### Field reference
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `device_id` | string (UUID v4) | Unique identifier for this machine, generated on first use |
+| `saves` | object | Per-ROM sync metadata, keyed by `rom_id` (string) |
+| `saves.<id>.last_synced_at` | ISO-8601 string | Timestamp of last successful sync for this ROM |
+| `saves.<id>.last_snapshot_hash` | MD5 hex string | Hash of save file at last sync (the "common ancestor" for three-way) |
+| `saves.<id>.server_save_id` | integer | RomM save ID for the most recently synced server save |
+| `saves.<id>.playtime_seconds` | integer | Accumulated playtime in seconds for this ROM |
+| `pending_conflicts` | array | Unresolved conflicts waiting for user resolution (in "ask me" mode) |
+| `settings` | object | Save sync settings (conflict mode, auto-sync toggles, tolerance) |
+
+## Session Detection
+
+Game start and stop events are detected using Steam's frontend APIs, not by polling emulator processes.
+
+### RegisterForAppLifetimeNotifications
+
+The primary mechanism. `SteamClient.GameSessions.RegisterForAppLifetimeNotifications` fires a callback whenever any app (including non-Steam shortcuts) starts or stops.
+
+The callback receives:
+- `bRunning: boolean` — whether the app just started (`true`) or stopped (`false`)
+- `unAppID: number` — the app ID
+
+### Router.MainRunningApp
+
+After a game starts, there is a brief window where the app ID may not be fully resolved. The session manager waits 500ms and then reads `Router.MainRunningApp` for a reliable `appid` and `display_name`. Falls back to `unAppID` from the notification if `MainRunningApp` is null.
+
+### App ID to ROM ID mapping
+
+The session manager maintains a cached `appId -> romId` map loaded from the backend shortcut registry. This map is refreshed:
+- On session manager initialization (plugin load)
+- Before each game start event (in case a sync added new shortcuts)
+
+If the launched app ID is not in the map, it is not a RomM shortcut and the session manager ignores it.
+
+### Suspend/resume handling
+
+To exclude sleep time from playtime tracking:
+- `SteamClient.System.RegisterForOnSuspendRequest` — records the suspend timestamp
+- `SteamClient.System.RegisterForOnResumeFromSuspend` — calculates paused duration and subtracts it from the session
+
+## Known Limitations
+
+### Standalone emulators not supported
+
+Phase 5 only covers RetroArch `.srm` saves. Standalone emulators use different save file formats and locations:
+- PCSX2 and DuckStation use shared memory cards (multiple games on one file)
+- Dolphin, PPSSPP, Azahar, and Cemu organize saves by title ID
+- Each emulator's save discovery requires title ID mapping databases
+
+Standalone emulator support is planned for Phase 7.
+
+### Shared memory cards deferred
+
+PS1 and PS2 games using RetroArch cores that save to shared memory cards (rather than per-game `.srm`) are not handled. Syncing a shared memory card affects all games on the card, requiring system-level tracking rather than per-game tracking. Deferred to Phase 7.
+
+### No RomM playtime API
+
+RomM currently supports `last_played` timestamps but does not have a dedicated playtime tracking API. The plugin records playtime locally and updates `last_played` on the server. When a RomM playtime API becomes available, the accumulated local playtime can be synced.
+
+### Emulator save states not synced
+
+RetroArch save states (`~/retrodeck/states/{system}/`) are not synced. Only SRAM saves (`.srm`) are handled. Save states are large, emulator-version-specific, and not portable between different RetroArch core versions.
