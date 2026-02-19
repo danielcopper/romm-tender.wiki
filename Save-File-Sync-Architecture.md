@@ -6,6 +6,24 @@ decky-romm-sync provides bidirectional save file synchronization between RetroDE
 
 The initial implementation covers **RetroArch per-game `.srm` saves only**. This includes all systems that use RetroArch cores via RetroDECK (NES, SNES, GB, GBC, GBA, Genesis, N64, PSX via RetroArch cores, Saturn, Dreamcast, PC Engine, and more). Standalone emulator saves (PCSX2, DuckStation, Dolphin, PPSSPP, melonDS, etc.) are deferred to Phase 7.
 
+## RomM Save API (v4.6.1)
+
+Verified against RomM v4.6.1. See `.romm-api-verified.md` in the repo for full test results.
+
+| Endpoint | Method | Notes |
+|---|---|---|
+| `/api/saves?rom_id={id}` | GET | Returns **plain array** (not paginated envelope). Each item has: id, rom_id, file_name, file_size_bytes, download_path, created_at, updated_at, emulator, etc. |
+| `/api/saves/{id}` | GET | Returns single save metadata JSON (no binary content) |
+| `/api/saves?rom_id={id}&emulator={emulator}` | POST | Upload via multipart `saveFile` field. **Upserts** by filename — same file_name + rom_id + user_id updates in place (ID preserved). |
+| `/api/saves/{id}` | PUT | Update existing save file + metadata |
+| `{download_path}` | GET | Binary download using URL from save metadata. Must URL-encode spaces (`%20`) and parentheses (`%28`/`%29`). |
+
+**Not available in 4.6.1:**
+- `GET /api/saves/{id}/content` — returns 404; use `download_path` from save metadata instead
+- `content_hash` field — not in SaveSchema; use hybrid timestamp + download-and-hash detection
+- Server-side conflict detection (no HTTP 409 responses)
+- `device_id` param — accepted but ignored on POST /api/saves
+
 ## Device Registration
 
 Each machine running the plugin registers as a device with the RomM server. This allows RomM to track which device uploaded each save.
@@ -13,7 +31,9 @@ Each machine running the plugin registers as a device with the RomM server. This
 **How it works**:
 1. On first use, the plugin generates a UUID v4 and stores it as `device_id` in `save_sync_state.json`
 2. The `device_id` persists across plugin restarts and is reused for all save operations
-3. When uploading saves, the `device_id` is included so RomM can attribute saves to the source machine
+3. The `device_id` is stored in local state and playtime note content for future 4.7.x compatibility
+
+**Note**: In RomM 4.6.1, `device_id` is **not** sent in API calls (the param is accepted but ignored). Device tracking is entirely client-side. RomM 4.7.0+ adds proper server-side device registration via `POST /api/devices`.
 
 **RomM account requirement**: Save games in RomM are tied to the authenticated user account. Users must use their own RomM account (not a shared/generic one) so saves are correctly attributed per user, per device.
 
@@ -82,7 +102,7 @@ Save sync uses a three-way comparison model rather than simple two-way timestamp
 
 1. **Local file** — the current `.srm` file on disk. Identified by MD5 hash and filesystem mtime.
 2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_snapshot_hash`.
-3. **Server save** — the version stored on the RomM server. Identified by its content hash and `updated_at` timestamp.
+3. **Server save** — the version stored on the RomM server. RomM 4.6.1 has no `content_hash` field, so the plugin uses a hybrid approach: **fast path** compares `updated_at` + `file_size_bytes` against stored values (both unchanged → no server change); **slow path** (when timestamps differ) downloads the server save to a temp file, computes its MD5 hash, and compares against the snapshot.
 
 ### Why three-way is better than two-way
 
@@ -149,7 +169,7 @@ Triggered automatically when a game stops (if `sync_after_exit` is enabled).
 3. Backend reads the local save file, computes its MD5 hash
 4. If hash differs from `last_snapshot_hash`: the save was modified during play
 5. Three-way comparison with server version
-6. If no conflict: upload via `POST /api/saves`, update snapshot hash and `last_synced_at`
+6. If no conflict: upload via `POST /api/saves` (upserts by filename — no delete needed), update snapshot hash and `last_synced_at`
 7. If conflict: resolve per configured mode or queue
 8. Toast notification shown on success or conflict
 
@@ -270,6 +290,59 @@ To exclude sleep time from playtime tracking:
 - `SteamClient.System.RegisterForOnSuspendRequest` — records the suspend timestamp
 - `SteamClient.System.RegisterForOnResumeFromSuspend` — calculates paused duration and subtracts it from the session
 
+## RomM Notes API Bug and Workaround
+
+### The bug
+
+`GET /api/roms/{id}/notes` returns HTTP 500 Internal Server Error in RomM 4.6.1 whenever any note exists for a ROM. POST (create), PUT (update), and DELETE all work correctly — only the GET list endpoint is broken.
+
+This bug is in the `get_rom_notes()` handler in RomM's `backend/endpoints/rom.py`. The function calls `db_rom_handler.get_rom_notes()` which uses `json_array_contains_value()` for tag filtering — this utility appears to fail depending on the database driver or JSON column format. No open GitHub issue was found for this specific bug as of February 2026.
+
+### The workaround
+
+`GET /api/roms/{id}` (the ROM detail endpoint) returns the full `DetailedRomSchema` which includes an `all_user_notes` array of `UserNoteSchema` objects. This completely bypasses the broken notes list endpoint.
+
+Each note in `all_user_notes` contains:
+- `id` — note ID (needed for PUT updates and DELETE)
+- `title` — note title
+- `content` — note body (we store JSON here)
+- `is_public` — visibility flag
+- `tags` — array of strings (do **not** send when creating notes — contributes to GET bug)
+- `created_at`, `updated_at` — timestamps
+- `user_id`, `username` — note author
+
+### How the plugin uses this
+
+The plugin stores playtime data in RomM notes (since RomM has no dedicated playtime API). The workflow:
+
+1. **Read**: Fetch `GET /api/roms/{id}`, filter `all_user_notes` for notes with `title == "romm-sync:playtime"`
+2. **Create**: `POST /api/roms/{id}/notes` with `title: "romm-sync:playtime"`, JSON content, `is_public: false`. Do **not** send `tags` — it contributes to the GET bug.
+3. **Update**: `PUT /api/roms/{id}/notes/{note_id}` with updated playtime JSON
+4. **Delete**: `DELETE /api/roms/{id}/notes/{note_id}` if needed
+
+The note `id` is cached locally in `save_sync_state.json` to avoid fetching the full ROM detail on every session end. If the local state file is lost, the plugin recovers by reading `all_user_notes` from the ROM detail and finding existing notes by `title == "romm-sync:playtime"`.
+
+### Future: RomM 4.7.x
+
+RomM 4.7.0-alpha.1 (released 2026-02-12) introduces features that would significantly simplify our save sync:
+
+| Feature | 4.6.1 (current) | 4.7.0+ |
+|---|---|---|
+| Device tracking | Client-side `device_id` in local state | Server-side `POST /api/devices` |
+| Change detection | Hybrid: timestamp + download-and-hash | `content_hash` field in SaveSchema |
+| Save download | `download_path` URL from metadata | `GET /api/saves/{id}/content` |
+| Conflict detection | Client-side three-way comparison | Server-side HTTP 409 on stale uploads |
+| Save slots | Not available | Multiple save versions per ROM |
+
+**When the user upgrades to 4.7+**, the plugin can:
+- Register as a device via `POST /api/devices` for proper server tracking
+- Use `content_hash` for change detection (eliminates download-and-hash slow path)
+- Use `GET /api/saves/{id}/content` for binary downloads
+- Rely on server-side 409 conflicts instead of client-side three-way detection
+- Notes GET bug (`GET /api/roms/{id}/notes` 500 error) may be fixed
+
+**Feature request #1225** (dedicated playtime API) is still open. Until it ships, playtime continues to use notes-based storage.
+
 ## Known Limitations
 
 ### Standalone emulators not supported
@@ -302,7 +375,7 @@ PS1 and PS2 games using RetroArch cores that save to shared memory cards (rather
 
 ### No RomM playtime API
 
-RomM currently supports `last_played` timestamps but does not have a dedicated playtime tracking API. The plugin records playtime locally and updates `last_played` on the server. When a RomM playtime API becomes available, the accumulated local playtime can be synced.
+RomM currently supports `last_played` timestamps but does not have a dedicated playtime tracking API (feature request #1225 is open). The plugin stores playtime in RomM user notes (see "RomM Notes API Bug and Workaround" above) and updates `last_played` on the server after each session. When a RomM playtime API becomes available, the plugin can migrate from notes-based storage to the native API.
 
 ### Emulator save states not synced
 

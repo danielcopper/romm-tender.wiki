@@ -105,6 +105,12 @@ Save files are stored in your RetroDECK saves directory. The exact path is read 
 - **Internal SSD**: `~/retrodeck/saves/{system}/{rom_name}.srm`
 - **SD card**: `/run/media/deck/Emulation/retrodeck/saves/{system}/{rom_name}.srm`
 
+## RomM Version Compatibility
+
+Save sync has been tested and verified on **RomM 4.6.1**. It should work with any RomM version that supports the `/api/saves` endpoints (4.x+).
+
+RomM 4.7.0 (currently in alpha) adds server-side conflict detection and device registration. When you upgrade your RomM server to 4.7+, the plugin will be able to take advantage of these improvements in a future update.
+
 For technical details on how save sync works internally (three-way conflict detection, state schema, session detection), see the [[Save File Sync Architecture]] technical reference.
 
 ---
