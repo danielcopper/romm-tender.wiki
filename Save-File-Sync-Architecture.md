@@ -106,6 +106,8 @@ The snapshot acts as the common ancestor — changes are measured relative to th
 
 When a true conflict is detected (both local and server differ from the last-sync snapshot), the configured resolution mode determines what happens.
 
+**First-sync override:** When there is no `last_sync_hash` for a file (never synced before) and both local and server saves exist with different hashes, the plugin forces `ask` resolution regardless of the configured conflict mode. This ensures users explicitly choose which version to keep on first sync.
+
 ### newest_wins (default)
 
 Compare the local file's mtime against the server save's `updated_at` timestamp. The more recent version wins. A configurable `clock_skew_tolerance_sec` (default: 5 seconds) prevents spurious conflicts when timestamps are nearly equal.

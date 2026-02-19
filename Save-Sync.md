@@ -51,7 +51,7 @@ When both your local save and the server save have changed since the last sync (
 | **Always Download** | The server save always wins. Use this if you want the server to be the source of truth. |
 | **Ask Me** | Conflicts are queued for manual resolution. You choose "Keep Local" or "Keep Server" for each conflict. |
 
-### Manual Sync
+> **First sync note:** When a save file has never been synced before and both a local save and a server save exist, the plugin always asks you to choose — regardless of your conflict mode setting. This prevents accidentally overwriting saves on your first sync.
 
 Tap **Sync All Saves Now** to sync saves for all installed ROMs at once. This is useful for:
 - Bulk backup before uninstalling ROMs
