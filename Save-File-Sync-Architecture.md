@@ -21,21 +21,40 @@ Each machine running the plugin registers as a device with the RomM server. This
 
 Save files are located using a predictable path pattern based on the system slug and ROM filename.
 
+### Save base path
+
+The save base directory is read at runtime from RetroDECK's configuration file:
+
+```
+~/.var/app/net.retrodeck.retrodeck/config/retrodeck/retrodeck.json -> paths.saves_path
+```
+
+This path varies depending on where RetroDECK was installed:
+- **Internal SSD**: `/home/deck/retrodeck/saves/`
+- **SD card**: `/run/media/deck/Emulation/retrodeck/saves/`
+
+The backend reads `retrodeck.json` as the primary source, with RetroArch's `retroarch.cfg` → `savefile_directory` as a fallback. The path is never hardcoded.
+
 ### RetroArch .srm pattern
 
 All RetroArch cores save in a consistent location:
 
 ```
-~/retrodeck/saves/{system}/{rom_name}.srm
+<saves_path>/{system}/{rom_name}.srm
 ```
 
 Where:
-- `{system}` is the RetroDECK system directory name (e.g. `gba`, `snes`, `n64`, `psx`)
+- `<saves_path>` is the base path from `retrodeck.json` → `paths.saves_path`
+- `{system}` is the RetroDECK ROM directory name (e.g. `gba`, `snes`, `n64`, `psx`) — this matches the ROM folder under `roms/`
 - `{rom_name}` is the ROM filename without extension
+
+**Sort by content directory**: RetroDECK's default RetroArch config sets `sort_savefiles_by_content_enable = true`. This means save subdirectories match the ROM's parent folder name (the platform slug like `gba`), **not** the RetroArch core name (like `mGBA`). The separate `sort_savefiles_enable` setting (sort by core name) is `false` by default.
 
 The backend resolves save paths by looking up the ROM's system slug in the platform config and constructing the expected `.srm` path. The file is checked for existence and its hash/mtime are read for comparison.
 
 ### Supported systems
+
+All paths below are relative to `<saves_path>` from `retrodeck.json`.
 
 | System | Save Path Example | Extension |
 | --- | --- | --- |
@@ -188,7 +207,7 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
   "pending_conflicts": [
     {
       "rom_id": 42,
-      "file_path": "saves/gba/game.srm",
+      "file_path": "gba/game.srm",
       "local_hash": "abc123...",
       "local_mtime": "2026-02-17T10:30:00Z",
       "server_hash": "def456...",
@@ -216,7 +235,7 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 | `saves.<id>.last_snapshot_hash` | MD5 hex string | Hash of save file at last sync (the "common ancestor" for three-way) |
 | `saves.<id>.server_save_id` | integer | RomM save ID for the most recently synced server save |
 | `saves.<id>.playtime_seconds` | integer | Accumulated playtime in seconds for this ROM |
-| `pending_conflicts` | array | Unresolved conflicts waiting for user resolution (in "ask me" mode) |
+| `pending_conflicts` | array | Unresolved conflicts waiting for user resolution (in "ask me" mode). `file_path` is relative to `saves_path`. |
 | `settings` | object | Save sync settings (conflict mode, auto-sync toggles, tolerance) |
 
 ## Session Detection
@@ -253,12 +272,27 @@ To exclude sleep time from playtime tracking:
 
 ### Standalone emulators not supported
 
-Phase 5 only covers RetroArch `.srm` saves. Standalone emulators use different save file formats and locations:
-- PCSX2 and DuckStation use shared memory cards (multiple games on one file)
-- Dolphin, PPSSPP, Azahar, and Cemu organize saves by title ID
-- Each emulator's save discovery requires title ID mapping databases
+Phase 5 only covers RetroArch `.srm` saves. Standalone emulators store saves under `<saves_path>/<platform>/<emulator_name>/` with emulator-specific formats:
 
-Standalone emulator support is planned for Phase 7.
+| Platform | Emulator | Save Path | Format |
+| --- | --- | --- | --- |
+| psx | DuckStation | `psx/duckstation/memcards/` | `.mcd` shared memory cards |
+| ps2 | PCSX2 | `ps2/pcsx2/memcards/` | `.ps2` shared memory cards |
+| gc | Dolphin | `gc/dolphin/{US,EU,JP}/` | Per-region memory card files |
+| wii | Dolphin | `wii/dolphin/` | Wii save data + virtual SD card |
+| nds | melonDS | `nds/melonds/` | Per-game `.sav` files |
+| n3ds | Azahar | `n3ds/azahar/` | NAND/SDMC title ID structure |
+| PSP | PPSSPP | `PSP/PPSSPP-SA/` | Title ID directories |
+| wiiu | Cemu | `wiiu/cemu/` | mlc01 title ID structure |
+| switch | Ryubing | `switch/ryubing/` | User profile-based save data |
+| xbox | Xemu | `xbox/xemu/` | Xbox HDD image saves |
+
+Key challenges:
+- PCSX2 and DuckStation use shared memory cards (multiple games on one file) requiring system-level sync
+- Dolphin, PPSSPP, Azahar, Cemu, and Ryubing organize saves by title ID, requiring title ID mapping databases
+- Each emulator needs a dedicated save handler
+
+Standalone emulator support is planned for Phase 7. See PLAN.md Phase 7 for the full mapping table.
 
 ### Shared memory cards deferred
 
@@ -270,4 +304,4 @@ RomM currently supports `last_played` timestamps but does not have a dedicated p
 
 ### Emulator save states not synced
 
-RetroArch save states (`~/retrodeck/states/{system}/`) are not synced. Only SRAM saves (`.srm`) are handled. Save states are large, emulator-version-specific, and not portable between different RetroArch core versions.
+RetroArch save states (`<states_path>/{system}/`, where `<states_path>` comes from `retrodeck.json` → `paths.states_path`) are not synced. Only SRAM saves (`.srm`) are handled. Save states are large, emulator-version-specific, and not portable between different RetroArch core versions.
