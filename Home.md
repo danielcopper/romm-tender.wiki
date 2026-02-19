@@ -1,9 +1,26 @@
-# decky-romm-sync Wiki
+# decky-romm-sync
 
-Developer documentation for the decky-romm-sync Decky Loader plugin.
+A [Decky Loader](https://decky.xyz/) plugin that syncs your self-hosted [RomM](https://github.com/rommapp/romm) ROM library into Steam as Non-Steam shortcuts. Games launch through [RetroDECK](https://retrodeck.net/).
 
-## Pages
+- Browse your entire RomM library directly from Steam's Gaming Mode
+- Download ROMs on-demand with cover art, hero banners, logos, and metadata
+- Manage BIOS files for disc-based systems
+- Sync save files between devices through your RomM server
 
-- [[Steam Non-Steam Shortcuts]] — AddShortcut API, BIsModOrShortcut bypass counter, VDF format, app ID generation, and common pitfalls
-- [[Steam Remote Play and Cross-Device Shortcuts]] — How Steam's Remote Play protocol affects non-Steam shortcuts, and what the plugin does about it
-- [[Save File Sync Architecture]] — Bidirectional save sync design: three-way conflict detection, session tracking, playtime, and state schema
+## User Guide
+
+1. **[[Getting Started]]** — Prerequisites, installation, and first-time setup
+2. **[[Configuration]]** — Connection settings, SteamGridDB API key, Steam Input, debug options
+3. **[[Syncing Your Library]]** — How sync works, per-platform toggles, collections, artwork
+4. **[[Managing Games]]** — Game detail panel, downloading ROMs, uninstalling, refreshing metadata
+5. **[[BIOS Management]]** — What BIOS files are, checking status, downloading per-platform
+6. **[[Save Sync]]** — Auto-sync, conflict resolution modes, manual sync, failed sync retries
+7. **[[Troubleshooting]]** — Common issues, fixes, Danger Zone explained
+
+## Technical Reference
+
+Developer-oriented documentation for contributors and those interested in the internals.
+
+- **[[Steam Non-Steam Shortcuts]]** — AddShortcut API, BIsModOrShortcut bypass counter, VDF format, app ID generation
+- **[[Save File Sync Architecture]]** — Three-way conflict detection, session tracking, state schema, device registration
+- **[[Steam Remote Play and Cross-Device Shortcuts]]** — Remote Play discovery protocol, phantom shortcuts, detection APIs

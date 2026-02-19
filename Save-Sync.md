@@ -1,0 +1,112 @@
+# Save Sync
+
+Save sync keeps your game saves in sync between multiple devices through your RomM server. Play a game on your Steam Deck, then continue where you left off on your HTPC — your saves travel with you.
+
+## How It Works
+
+The plugin uploads and downloads RetroArch save files (`.srm`) to and from your RomM server. When you start a game, the plugin checks if the server has a newer save and downloads it. When you stop playing, it uploads your updated save.
+
+The sync uses a three-way comparison to detect changes reliably:
+- Your **local save file** on disk
+- The **last-sync snapshot** (what the file looked like at the last successful sync)
+- The **server save** on RomM
+
+This avoids false conflicts — the plugin can tell if only you changed the save, only the server changed, or both changed.
+
+## Important: Use Your Own RomM Account
+
+Save files in RomM are tied to the authenticated user account. If multiple people share the same RomM account, their saves will overwrite each other. Each person should have their own RomM account with their own credentials configured in the plugin.
+
+## Supported Systems
+
+Save sync currently supports **RetroArch per-game `.srm` saves only**. This covers all systems that use RetroArch cores through RetroDECK:
+
+- NES, SNES, Game Boy, Game Boy Color, Game Boy Advance
+- Genesis / Mega Drive, Master System, Nintendo 64
+- PlayStation (via RetroArch cores like SwanStation/Beetle PSX)
+- Saturn, Dreamcast, PC Engine / TurboGrafx-16
+- Neo Geo Pocket, WonderSwan, Atari Lynx
+
+Standalone emulator saves (PCSX2, DuckStation, Dolphin, PPSSPP, melonDS, etc.) are **not yet supported** and are planned for a future update.
+
+## Settings
+
+Open **Save Sync** from the main QAM page to configure sync behavior.
+
+[Screenshot: Save Sync settings page showing auto-sync toggles and conflict mode dropdown]
+
+### Auto Sync
+
+- **Sync before launch** (default: on) — downloads newer saves from the server before starting a game. If the server is unreachable, the game launches with whatever local save exists.
+- **Sync after exit** (default: on) — uploads changed saves to the server after closing a game. Shows a toast notification on success.
+
+### Conflict Resolution Mode
+
+When both your local save and the server save have changed since the last sync (a "true conflict"), the plugin needs to decide which version to keep. Choose a mode from the dropdown:
+
+| Mode | Behavior |
+| --- | --- |
+| **Newest Wins** (default) | Compares timestamps — the more recently modified save wins. Good for most users. |
+| **Always Upload** | Your local save always wins. Use this if one device is your "primary" and others should follow it. |
+| **Always Download** | The server save always wins. Use this if you want the server to be the source of truth. |
+| **Ask Me** | Conflicts are queued for manual resolution. You choose "Keep Local" or "Keep Server" for each conflict. |
+
+### Manual Sync
+
+Tap **Sync All Saves Now** to sync saves for all installed ROMs at once. This is useful for:
+- Bulk backup before uninstalling ROMs
+- Catching up after a period of offline play
+- Verifying that all saves are in sync
+
+## Resolving Conflicts
+
+When using "Ask Me" mode, unresolved conflicts appear at the bottom of the Save Sync settings page.
+
+[Screenshot: Conflicts section showing pending conflicts with Keep Local and Keep Server buttons]
+
+Each conflict shows:
+- The save filename
+- The ROM it belongs to
+- When the conflict was detected
+
+Tap **Keep Local** to upload your local save (overwriting the server version) or **Keep Server** to download the server save (overwriting your local file).
+
+Games with pending conflicts can still be launched — they use the existing local save.
+
+## Failed Syncs
+
+If a sync operation fails (server unreachable, network error, etc.), it appears in the **Failed Syncs** section of the Save Sync settings page. You can:
+
+- Tap **Retry Now** next to individual failed operations
+- Tap **Clear All Failed** to dismiss them
+- Failed operations are also automatically retried on the next successful server contact
+
+[Screenshot: Failed Syncs section with retry buttons]
+
+On the game detail page, a red indicator appears if a save sync failed for that specific game, with a **Retry** button.
+
+## Offline Behavior
+
+If the RomM server is unreachable when a sync is attempted:
+- **Before launch**: the game starts normally with your local save (a toast notification informs you)
+- **After exit**: the changed save is queued locally and uploaded automatically when the server is next reachable
+- No save data is ever lost due to a failed sync
+
+## Playtime Tracking
+
+The plugin tracks playtime per game. Session start and end times are recorded, and device suspend/resume is accounted for (sleep time is excluded). Playtime is displayed on the game detail page next to the save sync status.
+
+Steam also tracks playtime natively for non-Steam shortcuts, so you'll see playtime in the standard Steam UI as well.
+
+## Save File Location
+
+Save files are stored in your RetroDECK saves directory. The exact path is read from RetroDECK's configuration at runtime — typically:
+
+- **Internal SSD**: `~/retrodeck/saves/{system}/{rom_name}.srm`
+- **SD card**: `/run/media/deck/Emulation/retrodeck/saves/{system}/{rom_name}.srm`
+
+For technical details on how save sync works internally (three-way conflict detection, state schema, session detection), see the [[Save File Sync Architecture]] technical reference.
+
+---
+
+**Previous:** [BIOS Management](BIOS-Management) | **Next:** [Troubleshooting](Troubleshooting)
