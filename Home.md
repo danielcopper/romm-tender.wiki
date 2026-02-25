@@ -21,6 +21,8 @@ A [Decky Loader](https://decky.xyz/) plugin that syncs your self-hosted [RomM](h
 
 Developer-oriented documentation for contributors and those interested in the internals.
 
-- **[[Steam Non-Steam Shortcuts]]** — AddShortcut API, BIsModOrShortcut bypass counter, VDF format, app ID generation
+- **[[Steam Non-Steam Shortcuts]]** — AddShortcut API, VDF format, app ID generation
+- **[[Backend Architecture]]** — Mixin-based backend design, dependency diagram, boundary enforcement
+- **[[Development]]** — Developer setup, building, testing, dev reload
 - **[[Save File Sync Architecture]]** — Three-way conflict detection, session tracking, state schema, device registration
 - **[[Steam Remote Play and Cross-Device Shortcuts]]** — Remote Play discovery protocol, phantom shortcuts, detection APIs

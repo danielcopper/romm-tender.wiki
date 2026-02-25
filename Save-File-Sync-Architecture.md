@@ -8,7 +8,7 @@ The initial implementation covers **RetroArch per-game `.srm` saves only**. This
 
 ## RomM Save API (v4.6.1)
 
-Verified against RomM v4.6.1. See `.romm-api-verified.md` in the repo for full test results.
+Verified against RomM v4.6.1.
 
 | Endpoint | Method | Notes |
 |---|---|---|
@@ -128,7 +128,7 @@ When a true conflict is detected (both local and server differ from the last-syn
 
 **First-sync override:** When there is no `last_sync_hash` for a file (never synced before) and both local and server saves exist with different hashes, the plugin forces `ask` resolution regardless of the configured conflict mode. This ensures users explicitly choose which version to keep on first sync.
 
-### newest_wins (default)
+### newest_wins
 
 Compare the local file's mtime against the server save's `updated_at` timestamp. The more recent version wins. A configurable `clock_skew_tolerance_sec` (default: 5 seconds) prevents spurious conflicts when timestamps are nearly equal.
 
@@ -142,7 +142,7 @@ Local saves always win. The local file is uploaded to the server regardless of w
 
 Server saves always win. The local file is overwritten with the server version. Use this if the server is the source of truth (e.g. you play on multiple devices and always want the most recently synced version).
 
-### ask_me
+### ask_me (default)
 
 The conflict is queued as a `PendingConflict` entry in `save_sync_state.json`. The Save Sync settings page in the QAM shows all pending conflicts with "Keep Local" and "Keep Server" buttons. The game can still be launched while conflicts are pending — the existing local save is used.
 
@@ -239,7 +239,7 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
     }
   ],
   "settings": {
-    "conflict_mode": "newest_wins",
+    "conflict_mode": "ask_me",
     "sync_before_launch": true,
     "sync_after_exit": true,
     "clock_skew_tolerance_sec": 5

@@ -46,10 +46,10 @@ When both your local save and the server save have changed since the last sync (
 
 | Mode | Behavior |
 | --- | --- |
-| **Newest Wins** (default) | Compares timestamps — the more recently modified save wins. Good for most users. |
+| **Ask Me** (default) | Conflicts are queued for manual resolution. You choose "Keep Local" or "Keep Server" for each conflict. |
+| **Newest Wins** | Compares timestamps — the more recently modified save wins. Good for most users. |
 | **Always Upload** | Your local save always wins. Use this if one device is your "primary" and others should follow it. |
 | **Always Download** | The server save always wins. Use this if you want the server to be the source of truth. |
-| **Ask Me** | Conflicts are queued for manual resolution. You choose "Keep Local" or "Keep Server" for each conflict. |
 
 > **First sync note:** When a save file has never been synced before and both a local save and a server save exist, the plugin always asks you to choose — regardless of your conflict mode setting. This prevents accidentally overwriting saves on your first sync.
 
@@ -71,7 +71,7 @@ Each conflict shows:
 
 Tap **Keep Local** to upload your local save (overwriting the server version) or **Keep Server** to download the server save (overwriting your local file).
 
-Games with pending conflicts can still be launched — they use the existing local save.
+Games with pending conflicts can still be launched — they use the existing local save. In "Ask Me" mode, the game detail page shows a "Resolve Conflict" indicator instead of the normal play button until conflicts are resolved.
 
 ## Failed Syncs
 

@@ -18,13 +18,15 @@ Before installing the plugin, you need:
 
 ## Installation
 
-1. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
-2. Go to the Decky Loader tab (the plug icon)
-3. Open the Decky Store
-4. Search for **decky-romm-sync** and install it
-5. The plugin appears in your QAM under the Decky tab
+### From a release zip
 
-[Screenshot: Decky Store with decky-romm-sync plugin]
+1. Download the latest `decky-romm-sync.zip` from the [releases page](https://github.com/danielcopper/decky-romm-sync/releases)
+2. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
+3. Go to the Decky Loader tab (the plug icon) and open settings (gear icon)
+4. Use **Install Plugin From URL** and paste the direct link to the zip file
+5. Alternatively, extract the zip manually to `~/homebrew/plugins/` on your device (via SSH, file manager, or USB)
+6. Restart Decky Loader — either reboot, or run `sudo systemctl restart plugin_loader` via SSH
+7. The plugin appears in your QAM under the Decky tab
 
 ## First-Time Setup
 

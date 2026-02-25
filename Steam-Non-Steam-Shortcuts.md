@@ -1,6 +1,6 @@
 # Steam Non-Steam Shortcuts
 
-Technical reference for how decky-romm-sync creates, manages, and launches non-Steam shortcuts. This covers the `SteamClient.Apps.AddShortcut` API, the `BIsModOrShortcut` bypass counter pattern for metadata display, VDF format details, and app ID generation.
+Technical reference for how decky-romm-sync creates, manages, and launches non-Steam shortcuts. This covers the `SteamClient.Apps.AddShortcut` API, VDF format details, and app ID generation.
 
 ## AddShortcut API Behavior
 
@@ -47,72 +47,15 @@ Simple display property changes (name, artwork) work fine via `Set*`.
 
 See: `src/utils/steamShortcuts.ts`
 
-## BIsModOrShortcut and the Launch Path
+## BIsModOrShortcut
 
-### The problem
+Non-Steam shortcuts return `BIsModOrShortcut() = true` by default. This is their natural state — Steam uses this flag to determine how to render and launch an app.
 
-Steam uses `SteamAppOverview.BIsModOrShortcut()` to determine how to render and launch an app. For non-Steam shortcuts, this returns `true`, which:
+An earlier version of the plugin used a "bypass counter" pattern (inspired by MetaDeck) to temporarily return `false` from `BIsModOrShortcut()` so that Steam would render metadata sections (description, developer, etc.) on the game detail page. This approach was **dropped in Phase 5.6** because it caused launch failures — Steam skips the shortcut launch path when `BIsModOrShortcut()` returns `false`.
 
-- **Hides metadata sections** — description, developer, release date, categories, and review scores are not shown on the game detail page
-- **Uses the shortcut launch path** — Steam launches the app using the exe/startDir/launchOptions from the shortcut entry
+The current approach owns the entire game detail UI via custom React components (`RomMPlaySection`, `RomMGameInfoPanel`, `CustomPlayButton`) injected through route patching. This avoids fighting Steam's internal rendering logic.
 
-If you naively patch `BIsModOrShortcut()` to always return `false` for RomM shortcuts (so metadata sections render), **game launches break**. Steam treats the app as a "real" Steam game and skips the shortcut launch path entirely.
-
-### The solution: bypass counter pattern
-
-The plugin uses the "bypass counter" pattern from [MetaDeck](https://github.com/EmuDeck/MetaDeck). Two module-level counters control the return value of `BIsModOrShortcut()`:
-
-```
-bypassCounter: number  (default: 0)
-bypassBypass: number   (default: 0)
-```
-
-### Counter state machine
-
-| `bypassBypass` | `bypassCounter` | `BIsModOrShortcut` returns | Context |
-| --- | --- | --- | --- |
-| > 0 | any | `false` (decrements bypassBypass) | Game detail page rendering |
-| 0 | 0 | `false` | Default — metadata shows |
-| 0 | -1 | `true` | Mid-launch (GetGameID/GetPrimaryAppID executing) |
-| 0 | > 0 | `true` (decrements bypassCounter) | Post-launch cooldown |
-
-### Which hooks set/reset the counters
-
-| Hook | Timing | Effect |
-| --- | --- | --- |
-| `GetGameID` (replacePatch, before) | Start of launch sequence | Sets `bypassCounter = -1` |
-| `GetGameID` (afterPatch) | End of launch sequence | Sets `bypassCounter = 0` |
-| `GetPrimaryAppID` (replacePatch, before) | Alternate launch path | Sets `bypassCounter = -1` |
-| `GetPrimaryAppID` (afterPatch) | End of alternate path | Sets `bypassCounter = 0` |
-| `BHasRecentlyLaunched` (afterPatch) | Recent-games list check | Sets `bypassCounter = 4` |
-| `GetPerClientData` (afterPatch) | Client data query (streaming) | Sets `bypassCounter = 4` |
-| `setBypassBypass(11)` | Game detail page route patch | Sets `bypassBypass = 11` |
-
-### Decision flow
-
-When `BIsModOrShortcut()` is called for a RomM app (where the original return value is `true`):
-
-```
-Is bypassBypass > 0?
-  YES → decrement bypassBypass, return false  (metadata renders)
-  NO  →
-    Is current path /library/home?
-      YES → return false  (library grid shows metadata)
-      NO  →
-        Is bypassCounter > 0?
-          YES → decrement bypassCounter, return true  (shortcut identity)
-        Is bypassCounter == -1?
-          YES → return true  (mid-launch, shortcut identity)
-        Otherwise → return false  (default, metadata shows)
-```
-
-### Why bypassBypass exists
-
-When navigating to `/library/app/:appid` (the game detail page), the route patch in `gameDetailPatch.tsx` calls `setBypassBypass(11)`. This ensures that the next 11 calls to `BIsModOrShortcut()` return `false`, which is enough to cover all the render-phase calls that determine whether metadata sections (description, associations, categories, release date) are shown.
-
-Without this, a recent launch event might leave `bypassCounter > 0`, causing `BIsModOrShortcut` to return `true` during the detail page render and hiding all metadata.
-
-See: `src/patches/metadataPatches.ts`, `src/patches/gameDetailPatch.tsx`
+See: `src/patches/gameDetailPatch.tsx`, `src/components/RomMPlaySection.tsx`
 
 ## VDF Format Notes
 
@@ -199,10 +142,10 @@ See: `lib/steam_config.py`
 
 | File | Purpose |
 | --- | --- |
-| `src/patches/metadataPatches.ts` | BIsModOrShortcut bypass counter, store patches for description/associations/categories/release date |
 | `src/utils/steamShortcuts.ts` | `addShortcut()`, `removeShortcut()`, `getExistingRomMShortcuts()` — frontend shortcut CRUD |
 | `src/utils/syncManager.ts` | Listens for `sync_apply` events, orchestrates shortcut creation/removal, artwork application, collection management |
-| `src/patches/gameDetailPatch.tsx` | Route patch for `/library/app/:appid` — injects GameDetailPanel, sets `bypassBypass` for metadata rendering |
+| `src/patches/gameDetailPatch.tsx` | Route patch for `/library/app/:appid` — injects RomMPlaySection for custom game detail UI |
+| `src/patches/metadataPatches.ts` | Store patches for description, associations, categories, release date display |
 | `lib/steam_config.py` | CRC32 app ID generation, VDF read/write (deprecated), Steam Input config |
 | `lib/sync.py` | Backend sync engine — builds shortcut data, emits `sync_apply` to frontend |
 | `bin/romm-launcher` | Bash script invoked by Steam — parses `romm:<id>`, looks up ROM path, launches RetroDECK |
@@ -216,10 +159,6 @@ Pre-quoting the exe path in `AddShortcut` or `SetShortcutExe` causes double-quot
 ### Empty Set* params after AddShortcut
 
 Calling `Set*` methods too quickly after `AddShortcut` (before the 500ms delay) results in the properties not being saved. The shortcut appears in the library but with wrong or missing exe/startDir/launchOptions. Launches fail or open the wrong thing.
-
-### BIsModOrShortcut = false kills launches
-
-Patching `BIsModOrShortcut` to unconditionally return `false` makes metadata show but completely breaks the launch button. Steam's internal launch logic checks this flag to determine whether to use the shortcut launch path (exe + args) or the Steam store launch path. Without the bypass counter pattern, you must choose between metadata display and working launches.
 
 ### Shortcut property updates are unreliable
 
