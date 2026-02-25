@@ -8,7 +8,7 @@ Syncing fetches your RomM game library and creates Non-Steam shortcuts in Steam 
 2. For each ROM, a Non-Steam shortcut is created in Steam via the SteamClient API — no restart required
 3. Cover art from RomM is applied as the portrait grid image
 4. If you have a SteamGridDB API key configured, hero banners, logos, and wide grid images are also fetched
-5. Metadata (description, developer, genres, release date) is cached and displayed natively in the game detail page
+5. Metadata (description, developer, genres, release date) is cached and displayed in the plugin's custom game detail panel
 6. Steam collections are created per platform (e.g. "RomM: Game Boy Advance (steamdeck)")
 
 ## Starting a Sync

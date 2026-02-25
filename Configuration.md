@@ -45,9 +45,18 @@ After changing the mode, tap **Apply to All Shortcuts** to update all existing R
 
 [Screenshot: Steam Input Mode dropdown with the three options]
 
-## Debug Logging
+## Log Level
 
-A toggle in the **Advanced** section on the main page. When enabled, the plugin logs additional details for troubleshooting. Leave this off unless you're investigating an issue.
+A dropdown in the **Advanced** section on the main page. Controls how much detail the plugin logs.
+
+| Level | Description |
+| --- | --- |
+| **Error** | Only errors — minimal output |
+| **Warn** (default) | Errors and warnings |
+| **Info** | General operational messages |
+| **Debug** | Verbose output for troubleshooting |
+
+Leave this at **Warn** unless you're investigating an issue. Switch to **Debug** when reporting bugs or diagnosing problems.
 
 ## RetroArch Input Driver Fix
 

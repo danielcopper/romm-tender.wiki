@@ -6,7 +6,7 @@ Common issues and how to fix them.
 
 ### BIOS files missing
 
-**Symptom**: A disc-based game (PlayStation, Saturn, Dreamcast) fails to launch or shows a black screen.
+**Symptom**: A game for a system that requires BIOS files (PlayStation, Saturn, Dreamcast, etc.) fails to launch or shows a black screen.
 
 **Fix**: Check the game's detail page — if the BIOS indicator is orange, you're missing required BIOS files. Go to **BIOS Files** in the QAM and tap **Download All** for the relevant platform. See [BIOS Management](BIOS-Management) for details.
 
@@ -94,11 +94,11 @@ For technical details, see [[Steam Remote Play and Cross-Device Shortcuts]].
 
 ## Danger Zone
 
-The **Danger Zone** page provides options for removing shortcuts and ROM files. All destructive actions require confirmation.
+The **Danger Zone** page provides options for removing shortcuts, ROM files, save files, and BIOS files. All destructive actions require confirmation (tap once to see the prompt, tap again to confirm).
 
 ### Remove by Platform
 
-Removes all shortcuts for a specific platform (e.g. all Game Boy Advance games). The associated Steam collection is also cleaned up. Tap once to see the confirmation prompt, tap again to confirm.
+Removes all shortcuts for a specific platform (e.g. all Game Boy Advance games). The associated Steam collection is also cleaned up.
 
 ### Remove All RomM Shortcuts
 
@@ -119,6 +119,14 @@ A **whitelist** system lets you protect specific shortcuts from removal:
 4. Protected games are excluded from the removal count
 
 The plugin shows extra warnings if RetroDECK is not whitelisted, since removing it would break all emulation.
+
+### Delete Save Files
+
+Deletes local `.srm` save files for a specific platform. Shows each platform that has synced games, with the number of games affected. This only removes local save files — saves already uploaded to your RomM server are not affected.
+
+### Delete BIOS Files
+
+Deletes downloaded BIOS files for a specific platform. Shows each platform that has BIOS files present locally. You can re-download them later from the BIOS Manager.
 
 [Screenshot: Danger Zone page showing removal options and whitelist]
 

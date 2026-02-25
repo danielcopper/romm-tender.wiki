@@ -4,7 +4,7 @@ A [Decky Loader](https://decky.xyz/) plugin that syncs your self-hosted [RomM](h
 
 - Browse your entire RomM library directly from Steam's Gaming Mode
 - Download ROMs on-demand with cover art, hero banners, logos, and metadata
-- Manage BIOS files for disc-based systems
+- Manage BIOS files for systems that require them
 - Sync save files between devices through your RomM server
 
 ## User Guide
