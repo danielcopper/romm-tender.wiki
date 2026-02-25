@@ -6,6 +6,8 @@ Save sync keeps your game saves in sync between multiple devices through your Ro
 
 The plugin uploads and downloads RetroArch save files (`.srm`) to and from your RomM server. When you start a game, the plugin checks if the server has a newer save and downloads it. When you stop playing, it uploads your updated save.
 
+> **Important:** Save sync (pre-launch download, post-exit upload, conflict detection) only runs when you launch games from the **game detail page** using the plugin's Play button. Launching from context menus, search results, or the recent games shelf bypasses the sync flow. Always open the game page and use the Play button to ensure your saves stay in sync.
+
 The sync uses a three-way comparison to detect changes reliably:
 - Your **local save file** on disk
 - The **last-sync snapshot** (what the file looked like at the last successful sync)
