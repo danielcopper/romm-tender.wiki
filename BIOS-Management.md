@@ -59,16 +59,17 @@ The active core name appears as a badge in both the game detail page BIOS indica
 
 **How the core is determined:**
 
-1. The plugin reads RetroDECK's ES-DE configuration (`es_systems.xml`) from the flatpak installation to find the default emulator for each platform — the first listed RetroArch core is treated as the default
-2. If you've set a per-system override in ES-DE (via `gamelist.xml`), the plugin detects and uses that instead
-3. If the live configuration can't be read, the plugin falls back to a shipped `core_defaults.json` with RetroDECK's known defaults
-4. If all detection fails, all BIOS files for the platform are shown — the safe default
+1. If a per-game override exists in ES-DE's `gamelist.xml` (via `<altemulator>`), the plugin uses that first
+2. If no per-game override, the plugin checks for a per-system override in `gamelist.xml` (via `<alternativeEmulator>`)
+3. The plugin reads RetroDECK's ES-DE configuration (`es_systems.xml`) from the flatpak installation to find the default emulator for each platform — the first listed RetroArch core is treated as the default
+4. If the live configuration can't be read, the plugin falls back to a shipped `core_defaults.json` with RetroDECK's known defaults
+5. If all detection fails, all BIOS files for the platform are shown — the safe default
 
 The detection chain ensures BIOS filtering works even when RetroDECK's configuration files aren't accessible (e.g. after an update changes paths). You'll see a "Core: mGBA" badge when detection is working, or no badge when falling back to showing all files.
 
 ## Changing the Active Core
 
-You can change the active emulator core directly from the plugin, without leaving Game Mode.
+You can change the active emulator core directly from the plugin, without leaving Game Mode. Changes are written to ES-DE's `gamelist.xml` so they persist across sessions and are picked up by both the plugin and ES-DE.
 
 ### Per-Platform (BIOS Manager)
 
@@ -79,22 +80,27 @@ In the BIOS Manager, platforms with multiple available cores show an **Active Co
 3. Use the **Active Core** dropdown to select a different core
 4. The BIOS file list updates immediately to show files relevant to the new core
 
-This writes a system-wide override to ES-DE's `gamelist.xml`. ES-DE will pick up the change on next launch.
+This writes a system-wide override to ES-DE's `gamelist.xml`. ES-DE will pick up the change on next launch. The BIOS Manager works even when your RomM server is offline — core switching and BIOS status are available, only download buttons are disabled.
 
 ### Per-Game (Game Detail Page)
 
-On the game detail page, the gear menu includes a **Change Core** submenu when multiple cores are available for the game's platform.
+On the game detail page, a **CPU button** (microchip icon) appears between the RomM and Steam gear buttons when multiple cores are available for the game's platform.
 
 1. Open a game's detail page
-2. Tap the purple gear button (RomM Actions)
-3. Select **Change Core** and pick a core from the submenu
-4. The BIOS status and "NON-DEFAULT CORE" badge update immediately
+2. Tap the **CPU button** (microchip icon)
+3. Pick a core from the menu — the current core is marked with a checkmark
+4. The BIOS status, core badge, and game info panel update immediately
 
-A per-game override takes priority over the platform default. To reset back to the platform default, select "Platform Default" from the submenu.
+A per-game override takes priority over the platform default. To reset back to the platform default, select the default core (marked with "(default)") from the menu — this clears the per-game override.
 
-### Non-Default Core Badge
+### Non-Default Core Indicator
 
-When a non-default core is active (either per-platform or per-game), a "NON-DEFAULT CORE" badge appears in the game detail page's info bar showing the active core name. This helps you quickly identify games that aren't using the standard emulator.
+The CPU button changes color to indicate the active core status:
+
+- **Gray** — the default core is active (no overrides)
+- **Yellow** — a non-default core is active (per-game or per-platform override)
+
+The game detail info panel shows the active core in a dedicated "Emulator" column alongside the BIOS status, using a two-column layout.
 
 ---
 
