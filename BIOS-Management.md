@@ -66,6 +66,36 @@ The active core name appears as a badge in both the game detail page BIOS indica
 
 The detection chain ensures BIOS filtering works even when RetroDECK's configuration files aren't accessible (e.g. after an update changes paths). You'll see a "Core: mGBA" badge when detection is working, or no badge when falling back to showing all files.
 
+## Changing the Active Core
+
+You can change the active emulator core directly from the plugin, without leaving Game Mode.
+
+### Per-Platform (BIOS Manager)
+
+In the BIOS Manager, platforms with multiple available cores show an **Active Core** dropdown. Changing this sets the default core for all games on that platform.
+
+1. Open the BIOS Manager from the main QAM page
+2. Find the platform you want to change
+3. Use the **Active Core** dropdown to select a different core
+4. The BIOS file list updates immediately to show files relevant to the new core
+
+This writes a system-wide override to ES-DE's `gamelist.xml`. ES-DE will pick up the change on next launch.
+
+### Per-Game (Game Detail Page)
+
+On the game detail page, the gear menu includes a **Change Core** submenu when multiple cores are available for the game's platform.
+
+1. Open a game's detail page
+2. Tap the purple gear button (RomM Actions)
+3. Select **Change Core** and pick a core from the submenu
+4. The BIOS status and "NON-DEFAULT CORE" badge update immediately
+
+A per-game override takes priority over the platform default. To reset back to the platform default, select "Platform Default" from the submenu.
+
+### Non-Default Core Badge
+
+When a non-default core is active (either per-platform or per-game), a "NON-DEFAULT CORE" badge appears in the game detail page's info bar showing the active core name. This helps you quickly identify games that aren't using the standard emulator.
+
 ---
 
 **Previous:** [Managing Games](Managing-Games) | **Next:** [RetroDECK Path Migration](RetroDECK-Path-Migration)
