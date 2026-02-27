@@ -18,15 +18,29 @@ Before installing the plugin, you need:
 
 ## Installation
 
-### From a release zip
+### From Decky's "Install Plugin From URL"
 
-1. Download the latest `decky-romm-sync.zip` from the [releases page](https://github.com/danielcopper/decky-romm-sync/releases)
+1. Go to the [releases page](https://github.com/danielcopper/decky-romm-sync/releases) and copy the direct link to `decky-romm-sync.zip` for the latest release. The URL looks like this:
+
+   ```
+   https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v0.9.1/decky-romm-sync.zip
+   ```
+
+   Right-click (or long-press) the zip file link and select **Copy link address**.
+
 2. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
 3. Go to the Decky Loader tab (the plug icon) and open settings (gear icon)
-4. Use **Install Plugin From URL** and paste the direct link to the zip file
-5. Alternatively, extract the zip manually to `~/homebrew/plugins/` on your device (via SSH, file manager, or USB)
-6. Restart Decky Loader — either reboot, or run `sudo systemctl restart plugin_loader` via SSH
-7. The plugin appears in your QAM under the Decky tab
+4. Select **Install Plugin From URL** and paste the URL you copied
+5. Decky downloads and installs the plugin automatically — no restart needed
+
+Any direct URL to the zip file works (GitHub releases, a self-hosted mirror, etc.) as long as it points to a valid `.zip` containing the plugin.
+
+### Manual installation (alternative)
+
+1. Download `decky-romm-sync.zip` from the [releases page](https://github.com/danielcopper/decky-romm-sync/releases)
+2. Extract the zip to `~/homebrew/plugins/` on your device (via SSH, file manager, or USB)
+3. Restart Decky Loader — either reboot, or run `sudo systemctl restart plugin_loader` via SSH
+4. The plugin appears in your QAM under the Decky tab
 
 ## First-Time Setup
 
