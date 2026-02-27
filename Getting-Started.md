@@ -22,7 +22,9 @@ Before installing the plugin, you need:
 
 1. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
 2. Go to the Decky Loader tab (the plug icon) and open settings (gear icon)
-3. Select **Install Plugin From URL** and enter the direct URL to the release zip
+3. Under **General → Other**, enable **Developer Mode** — a new **Developer** tab appears in the sidebar
+4. Open the **Developer** tab and select **Install Plugin From URL**
+5. Enter the direct URL to the release zip
 
    The URL for the latest release follows this pattern:
 
