@@ -20,18 +20,25 @@ Before installing the plugin, you need:
 
 ### From Decky's "Install Plugin From URL"
 
-1. Go to the [releases page](https://github.com/danielcopper/decky-romm-sync/releases) and copy the direct link to `decky-romm-sync.zip` for the latest release. The URL looks like this:
+1. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
+2. Go to the Decky Loader tab (the plug icon) and open settings (gear icon)
+3. Select **Install Plugin From URL** and enter the direct URL to the release zip
+
+   The URL for the latest release follows this pattern:
+
+   ```
+   https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v{VERSION}/decky-romm-sync.zip
+   ```
+
+   For example, for v0.9.1:
 
    ```
    https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v0.9.1/decky-romm-sync.zip
    ```
 
-   Right-click (or long-press) the zip file link and select **Copy link address**.
+4. Decky downloads and installs the plugin automatically — no restart needed
 
-2. Open the Quick Access Menu (QAM) in Gaming Mode by pressing the **...** button
-3. Go to the Decky Loader tab (the plug icon) and open settings (gear icon)
-4. Select **Install Plugin From URL** and paste the URL you copied
-5. Decky downloads and installs the plugin automatically — no restart needed
+**Tip:** You can also open the [releases page](https://github.com/danielcopper/decky-romm-sync/releases) in Steam's built-in browser (Gaming Mode → long-press the Steam button → Web Browser), long-press the zip download link, and copy the URL from there.
 
 Any direct URL to the zip file works (GitHub releases, a self-hosted mirror, etc.) as long as it points to a valid `.zip` containing the plugin.
 
