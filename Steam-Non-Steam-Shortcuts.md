@@ -93,7 +93,7 @@ entry = {
 
 When using `SteamClient.Apps.AddShortcut()` (the current frontend path), **do NOT quote** — the API adds quotes internally.
 
-See: `lib/steam_config.py`, `lib/sync.py`
+See: `py_modules/lib/steam_config.py`, `py_modules/lib/sync.py`
 
 ## App ID Calculation
 
@@ -136,7 +136,7 @@ When using `AddShortcut()`, Steam returns the actual `appId` directly. The CRC32
 - Writing directly to `shortcuts.vdf` (deprecated path)
 - Generating artwork filenames for grid images (still used by SGDB artwork management)
 
-See: `lib/steam_config.py`
+See: `py_modules/lib/steam_config.py`
 
 ## Key Files
 
@@ -146,8 +146,8 @@ See: `lib/steam_config.py`
 | `src/utils/syncManager.ts` | Listens for `sync_apply` events, orchestrates shortcut creation/removal, artwork application, collection management |
 | `src/patches/gameDetailPatch.tsx` | Route patch for `/library/app/:appid` — injects RomMPlaySection for custom game detail UI |
 | `src/patches/metadataPatches.ts` | Store patches for description, associations, categories, release date display |
-| `lib/steam_config.py` | CRC32 app ID generation, VDF read/write (deprecated), Steam Input config |
-| `lib/sync.py` | Backend sync engine — builds shortcut data, emits `sync_apply` to frontend |
+| `py_modules/lib/steam_config.py` | CRC32 app ID generation, VDF read/write (deprecated), Steam Input config |
+| `py_modules/lib/sync.py` | Backend sync engine — builds shortcut data, emits `sync_apply` to frontend |
 | `bin/romm-launcher` | Bash script invoked by Steam — parses `romm:<id>`, looks up ROM path, launches RetroDECK |
 
 ## Common Pitfalls

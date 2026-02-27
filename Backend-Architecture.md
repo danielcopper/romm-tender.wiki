@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Python backend (`main.py` + `lib/`) uses a **mixin-based** architecture. A single `Plugin` class inherits from 9 mixin classes, each owning a distinct domain. At runtime, Python's MRO (Method Resolution Order) composes them into one object — all methods are accessible on `self`, and Decky's `callable()` discovery works transparently.
+The Python backend (`main.py` + `py_modules/lib/`) uses a **mixin-based** architecture. Decky Loader automatically adds `py_modules/` to `sys.path`, so imports use `from lib.xxx import ...` as if `lib/` were a top-level package. A single `Plugin` class inherits from 9 mixin classes, each owning a distinct domain. At runtime, Python's MRO (Method Resolution Order) composes them into one object — all methods are accessible on `self`, and Decky's `callable()` discovery works transparently.
 
 ```python
 class Plugin(StateMixin, RommClientMixin, SgdbMixin, SteamConfigMixin,
@@ -99,7 +99,7 @@ modules =
     lib.save_sync
 ```
 
-Run with `lint-imports` (or `mise run lint`). CI should gate on this.
+Run with `PYTHONPATH=py_modules lint-imports` (or `mise run lint`). CI gates on this.
 
 ### 2. TYPE_CHECKING Protocols (documentation)
 

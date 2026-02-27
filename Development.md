@@ -63,8 +63,8 @@ This way, rebuilds take effect immediately after a Decky restart.
 ## Linting
 
 ```bash
-lint-imports          # check mixin independence contract
-mise run lint         # same via mise
+PYTHONPATH=py_modules lint-imports   # check mixin independence contract
+mise run lint                        # same via mise
 ```
 
 The `.importlinter` config enforces that no backend mixin module imports from another mixin module directly. See [[Backend Architecture]] for details.
@@ -73,7 +73,7 @@ The `.importlinter` config enforces that no backend mixin module imports from an
 
 ```
 main.py                              # Plugin entry point, composes mixin classes
-lib/                                 # Backend mixin modules (9 modules, ~3500 lines)
+py_modules/lib/                      # Backend mixin modules (9 modules, ~3500 lines)
 src/                                 # Frontend TypeScript
 src/index.tsx                        # Plugin entry, event listeners, QAM router
 src/components/                      # React components (QAM pages, game detail UI)

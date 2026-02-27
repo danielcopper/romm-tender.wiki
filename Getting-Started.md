@@ -32,10 +32,10 @@ Before installing the plugin, you need:
    https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v{VERSION}/decky-romm-sync.zip
    ```
 
-   For example, for v0.9.1:
+   For example, for v0.9.3:
 
    ```
-   https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v0.9.1/decky-romm-sync.zip
+   https://github.com/danielcopper/decky-romm-sync/releases/download/decky-romm-sync-v0.9.3/decky-romm-sync.zip
    ```
 
 4. Decky downloads and installs the plugin automatically — no restart needed
