@@ -101,7 +101,7 @@ Save sync uses a three-way comparison model rather than simple two-way timestamp
 ### The three data points
 
 1. **Local file** — the current `.srm` file on disk. Identified by MD5 hash and filesystem mtime.
-2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_snapshot_hash`.
+2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_sync_hash` (per-file, under `saves.<rom_id>.files.<filename>`).
 3. **Server save** — the version stored on the RomM server. RomM 4.6.1 has no `content_hash` field, so the plugin uses a hybrid approach: **fast path** compares `updated_at` + `file_size_bytes` against stored values (both unchanged → no server change); **slow path** (when timestamps differ) downloads the server save to a temp file, computes its MD5 hash, and compares against the snapshot.
 
 ### Why three-way is better than two-way
@@ -130,7 +130,7 @@ When a true conflict is detected (both local and server differ from the last-syn
 
 ### newest_wins
 
-Compare the local file's mtime against the server save's `updated_at` timestamp. The more recent version wins. A configurable `clock_skew_tolerance_sec` (default: 5 seconds) prevents spurious conflicts when timestamps are nearly equal.
+Compare the local file's mtime against the server save's `updated_at` timestamp. The more recent version wins. A configurable `clock_skew_tolerance_sec` (default: 60 seconds) prevents spurious conflicts when timestamps are nearly equal.
 
 **Example**: You play a game on your Steam Deck (save updated 10:30 PM), then later play on your HTPC without syncing first (save updated 11:15 PM). The HTPC save wins because it is newer.
 
@@ -150,15 +150,15 @@ The conflict is queued as a `PendingConflict` entry in `save_sync_state.json`. T
 
 ### Pre-launch sync
 
-Triggered automatically when a game starts (if `sync_before_launch` is enabled).
+Triggered from the game detail page when the user clicks the Play button (if `sync_before_launch` is enabled). This is **not** triggered automatically via `RegisterForAppLifetimeNotifications` — pre-launch sync runs explicitly from `CustomPlayButton.handlePlay()`.
 
-1. `RegisterForAppLifetimeNotifications` fires with `bRunning: true`
-2. Session manager waits 500ms for `Router.MainRunningApp` to populate, then looks up the app ID in the cached `appId -> romId` map
-3. If this is a RomM shortcut, `preLaunchSync(romId)` is called on the backend
-4. Backend fetches server saves for the ROM, performs three-way comparison
-5. If server has a newer or different save and no conflict: download and replace local file, update snapshot hash
-6. If conflict: resolve per configured mode (or queue for "ask me")
-7. **Non-blocking**: sync failures do not prevent the game from launching. Errors are logged but the game proceeds with whatever local save exists.
+1. User clicks Play on the game detail page
+2. `CustomPlayButton` calls `preLaunchSync(romId)` on the backend (with a 15s timeout)
+3. Backend fetches server saves for the ROM, performs three-way comparison
+4. If server has a newer or different save and no conflict: download and replace local file, update sync state
+5. If conflict: resolve per configured mode (or show conflict resolution modal for "ask me")
+6. If sync succeeds or times out: game launches. Sync failures do not block launch.
+7. Toast notification shown on sync result (success, conflict, or error)
 
 ### Post-exit sync
 
@@ -167,9 +167,9 @@ Triggered automatically when a game stops (if `sync_after_exit` is enabled).
 1. `RegisterForAppLifetimeNotifications` fires with `bRunning: false`
 2. Session manager calls `recordSessionEnd(romId)` for playtime, then `postExitSync(romId)`
 3. Backend reads the local save file, computes its MD5 hash
-4. If hash differs from `last_snapshot_hash`: the save was modified during play
+4. If hash differs from `last_sync_hash`: the save was modified during play
 5. Three-way comparison with server version
-6. If no conflict: upload via `POST /api/saves` (upserts by filename — no delete needed), update snapshot hash and `last_synced_at`
+6. If no conflict: upload via `POST /api/saves` (upserts by filename — no delete needed), update `last_sync_hash` and `last_sync_at`
 7. If conflict: resolve per configured mode or queue
 8. Toast notification shown on success or conflict
 
@@ -194,12 +194,12 @@ If the RomM server is unreachable when a post-exit sync is attempted:
 
 ### Local delta-based accumulation
 
-Playtime is tracked per-ROM in `save_sync_state.json` under `saves.<rom_id>.playtime_seconds`.
+Playtime is tracked per-ROM in `save_sync_state.json` under `playtime.<rom_id>` (a separate top-level section from `saves`).
 
 Session tracking:
-1. `recordSessionStart(romId)`: backend notes the start timestamp
+1. `recordSessionStart(romId)`: backend notes the start timestamp in `playtime.<rom_id>.last_session_start`
 2. During play, device suspend/resume events pause the timer (via `RegisterForOnSuspendRequest` / `RegisterForOnResumeFromSuspend`)
-3. `recordSessionEnd(romId)`: backend calculates `elapsed - paused_time` and adds the delta to accumulated `playtime_seconds`
+3. `recordSessionEnd(romId)`: backend calculates elapsed time (clamped to 0–24h), increments `total_seconds` and `session_count`, records `last_session_duration_sec`, then syncs to RomM via user notes
 
 ### Steam display
 
@@ -217,32 +217,55 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 
 ```json
 {
+  "version": 1,
   "device_id": "550e8400-e29b-41d4-a716-446655440000",
+  "device_name": null,
   "saves": {
     "42": {
-      "last_synced_at": "2026-02-17T10:30:00Z",
-      "last_snapshot_hash": "d41d8cd98f00b204e9800998ecf8427e",
-      "server_save_id": 123,
-      "playtime_seconds": 7200
+      "emulator": "retroarch",
+      "system": "gba",
+      "files": {
+        "game.srm": {
+          "last_sync_hash": "d41d8cd98f00b204e9800998ecf8427e",
+          "last_sync_at": "2026-02-17T10:30:00+00:00",
+          "last_sync_server_updated_at": "2026-02-17T10:30:00+00:00",
+          "last_sync_server_save_id": 123,
+          "last_sync_server_size": 32768,
+          "local_mtime_at_last_sync": "2026-02-17T10:29:55+00:00"
+        }
+      }
+    }
+  },
+  "playtime": {
+    "42": {
+      "total_seconds": 7200,
+      "session_count": 3,
+      "last_session_start": null,
+      "last_session_duration_sec": 1800,
+      "offline_deltas": [],
+      "note_id": 456
     }
   },
   "pending_conflicts": [
     {
       "rom_id": 42,
-      "file_path": "gba/game.srm",
+      "filename": "game.srm",
+      "local_path": "/home/deck/retrodeck/saves/gba/game.srm",
       "local_hash": "abc123...",
-      "local_mtime": "2026-02-17T10:30:00Z",
-      "server_hash": "def456...",
-      "server_updated_at": "2026-02-17T09:15:00Z",
-      "server_save_id": 456,
-      "detected_at": "2026-02-17T10:31:00Z"
+      "local_mtime": "2026-02-17T10:30:00+00:00",
+      "local_size": 32768,
+      "server_save_id": 789,
+      "server_updated_at": "2026-02-17T09:15:00+00:00",
+      "server_size": 32768,
+      "created_at": "2026-02-17T10:31:00+00:00"
     }
   ],
   "settings": {
+    "save_sync_enabled": false,
     "conflict_mode": "ask_me",
     "sync_before_launch": true,
     "sync_after_exit": true,
-    "clock_skew_tolerance_sec": 5
+    "clock_skew_tolerance_sec": 60
   }
 }
 ```
@@ -251,14 +274,32 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `version` | integer | State schema version (currently 1) |
 | `device_id` | string (UUID v4) | Unique identifier for this machine, generated on first use |
+| `device_name` | string / null | Human-readable device name (reserved for future use) |
 | `saves` | object | Per-ROM sync metadata, keyed by `rom_id` (string) |
-| `saves.<id>.last_synced_at` | ISO-8601 string | Timestamp of last successful sync for this ROM |
-| `saves.<id>.last_snapshot_hash` | MD5 hex string | Hash of save file at last sync (the "common ancestor" for three-way) |
-| `saves.<id>.server_save_id` | integer | RomM save ID for the most recently synced server save |
-| `saves.<id>.playtime_seconds` | integer | Accumulated playtime in seconds for this ROM |
-| `pending_conflicts` | array | Unresolved conflicts waiting for user resolution (in "ask me" mode). `file_path` is relative to `saves_path`. |
-| `settings` | object | Save sync settings (conflict mode, auto-sync toggles, tolerance) |
+| `saves.<id>.emulator` | string | Emulator type (currently always `"retroarch"`) |
+| `saves.<id>.system` | string | RetroDECK system slug (e.g. `"gba"`, `"snes"`) |
+| `saves.<id>.files` | object | Per-file sync state, keyed by filename (e.g. `"game.srm"`) |
+| `saves.<id>.files.<fn>.last_sync_hash` | MD5 hex string | Hash of save file at last sync (the "common ancestor" for three-way) |
+| `saves.<id>.files.<fn>.last_sync_at` | ISO-8601 string | Timestamp of last successful sync |
+| `saves.<id>.files.<fn>.last_sync_server_updated_at` | ISO-8601 string | Server's `updated_at` at last sync (for fast-path change detection) |
+| `saves.<id>.files.<fn>.last_sync_server_save_id` | integer | RomM save ID for the most recently synced server save |
+| `saves.<id>.files.<fn>.last_sync_server_size` | integer | Server file size at last sync (for fast-path change detection) |
+| `saves.<id>.files.<fn>.local_mtime_at_last_sync` | ISO-8601 string | Local file mtime at last sync |
+| `playtime` | object | Per-ROM playtime tracking, keyed by `rom_id` (string). Separate from `saves`. |
+| `playtime.<id>.total_seconds` | integer | Accumulated playtime in seconds |
+| `playtime.<id>.session_count` | integer | Number of completed play sessions |
+| `playtime.<id>.last_session_start` | ISO-8601 / null | Start time of current session (null when not playing) |
+| `playtime.<id>.last_session_duration_sec` | integer / null | Duration of last completed session |
+| `playtime.<id>.note_id` | integer / null | Cached RomM note ID for playtime storage (avoids ROM detail fetch) |
+| `pending_conflicts` | array | Unresolved conflicts waiting for user resolution. Each entry has `rom_id` (int), `filename` (string), `local_path` (absolute path or null), `local_hash`, `local_mtime`, `local_size`, `server_save_id`, `server_updated_at`, `server_size`, `created_at`. |
+| `settings` | object | Save sync settings |
+| `settings.save_sync_enabled` | boolean | Master toggle for save sync feature |
+| `settings.conflict_mode` | string | One of: `"ask_me"`, `"newest_wins"`, `"always_upload"`, `"always_download"` |
+| `settings.sync_before_launch` | boolean | Auto-sync saves before game launch |
+| `settings.sync_after_exit` | boolean | Auto-sync saves after game exit |
+| `settings.clock_skew_tolerance_sec` | integer | Tolerance in seconds for `newest_wins` mode (default: 60) |
 
 ## Session Detection
 
