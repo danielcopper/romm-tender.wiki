@@ -117,4 +117,4 @@ For technical details on how save sync works internally (three-way conflict dete
 
 ---
 
-**Previous:** [BIOS Management](BIOS-Management) | **Next:** [Troubleshooting](Troubleshooting)
+**Previous:** [RetroDECK Path Migration](RetroDECK-Path-Migration) | **Next:** [Troubleshooting](Troubleshooting)

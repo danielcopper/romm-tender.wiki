@@ -14,8 +14,9 @@ A [Decky Loader](https://decky.xyz/) plugin that syncs your self-hosted [RomM](h
 3. **[[Syncing Your Library]]** — How sync works, per-platform toggles, collections, artwork
 4. **[[Managing Games]]** — Game detail panel, downloading ROMs, uninstalling, refreshing metadata
 5. **[[BIOS Management]]** — What BIOS files are, checking status, downloading per-platform
-6. **[[Save Sync]]** — Auto-sync, conflict resolution modes, manual sync, failed sync retries
-7. **[[Troubleshooting]]** — Common issues, fixes, Danger Zone explained
+6. **[[RetroDECK Path Migration]]** — Moving your RetroDECK installation between storage locations
+7. **[[Save Sync]]** — Auto-sync, conflict resolution modes, manual sync, failed sync retries
+8. **[[Troubleshooting]]** — Common issues, fixes, Danger Zone explained
 
 ## Technical Reference
 
