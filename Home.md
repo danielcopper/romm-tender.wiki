@@ -1,3 +1,5 @@
+![decky-romm-sync](assets/store_image.png)
+
 # decky-romm-sync
 
 A [Decky Loader](https://decky.xyz/) plugin that syncs your self-hosted [RomM](https://github.com/rommapp/romm) ROM library into Steam as Non-Steam shortcuts. Games launch through [RetroDECK](https://retrodeck.net/).
