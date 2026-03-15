@@ -1,4 +1,4 @@
-![decky-romm-sync](assets/store_image.png)
+![decky-romm-sync](assets/banner.png)
 
 # decky-romm-sync
 
