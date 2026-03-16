@@ -102,7 +102,7 @@ py_modules/
     playtime.py                      # PlaytimeService — tracking via RomM notes
     downloads.py                     # DownloadService — ROM downloads
     firmware.py                      # FirmwareService — BIOS management
-    artwork.py                       # ArtworkService — SteamGridDB artwork
+    steamgrid.py                     # SteamGridService — SteamGridDB artwork
     metadata.py                      # MetadataService — ROM metadata caching
     achievements.py                  # AchievementsService — RetroAchievements
     migration.py                     # MigrationService — RetroDECK path migration

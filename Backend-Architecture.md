@@ -31,7 +31,7 @@ bootstrap.py (composition root)
 │ Services (depend on Protocols, not concrete adapters)   │
 │   LibraryService       SaveService                      │
 │   DownloadService      PlaytimeService                  │
-│   FirmwareService      ArtworkService                   │
+│   FirmwareService      SteamGridService                 │
 │   MetadataService      AchievementsService              │
 │   MigrationService                                      │
 └────────────────────────┬────────────────────────────────┘
@@ -56,7 +56,7 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `saves.py`          | ~1220  | SaveService — upload/download .srm, conflict detection      |
 | `downloads.py`      | ~600   | DownloadService — ZIP extraction, M3U, queue, progress      |
 | `firmware.py`       | ~520   | FirmwareService — registry, downloads, per-core filtering   |
-| `artwork.py`        | ~380   | ArtworkService — SteamGridDB fetch, cache, icons            |
+| `steamgrid.py`      | ~380   | SteamGridService — SteamGridDB fetch, cache, icons          |
 | `migration.py`      | ~300   | MigrationService — RetroDECK path change detection, file migration |
 | `playtime.py`       | ~280   | PlaytimeService — session recording, RomM notes             |
 | `achievements.py`   | ~250   | AchievementsService — progress, caching, RA username        |
@@ -153,7 +153,7 @@ All internal methods use `_` prefix. Public callables (exposed to frontend via `
 | **PlaytimeService**  | SaveApiProtocol, with_retry/is_retryable callbacks       |
 | **DownloadService**  | HttpAdapter                                              |
 | **FirmwareService**  | HttpAdapter                                              |
-| **ArtworkService**   | HttpAdapter, SteamConfigAdapter                          |
+| **SteamGridService** | HttpAdapter, SteamConfigAdapter                          |
 | **MetadataService**  | HttpAdapter                                              |
 | **AchievementsService** | HttpAdapter                                           |
 | **MigrationService** | (state + callbacks only, no adapter dependency)          |
