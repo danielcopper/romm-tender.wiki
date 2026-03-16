@@ -30,7 +30,7 @@ The frontend is bundled with Rollup into a single `dist/index.js` file that Deck
 ## Testing
 
 ```bash
-python -m pytest tests/ -q     # run all 949 backend tests
+python -m pytest tests/ -q     # run all 951 backend tests
 mise run test                   # same thing via mise
 ```
 
@@ -95,27 +95,28 @@ See [[Backend Architecture]] for details.
 main.py                              # Plugin entry point, callable routing, bootstrap
 py_modules/
   bootstrap.py                       # Composition root — wires adapters and services
-  services/                          # Business logic (8 services, ~4400 lines)
-    protocols.py                     # Protocol interfaces (HttpAdapter, SteamConfigAdapter)
-    library_sync.py                  # Library sync engine
-    save_sync.py                     # Save file sync, conflict detection
-    playtime.py                      # Playtime tracking via RomM notes
-    downloads.py                     # ROM download engine
-    firmware.py                      # BIOS/firmware management
-    sgdb_artwork.py                  # SteamGridDB artwork
-    metadata.py                      # ROM metadata caching
-    achievements.py                  # RetroAchievements integration
-  adapters/                          # I/O boundaries (~960 lines)
-    persistence.py                   # Settings/state/cache JSON I/O
-    steam_config.py                  # Steam VDF, grid dir, Steam Input
+  services/                          # Business logic (9 services, ~4900 lines)
+    protocols.py                     # Protocol interfaces (HttpAdapter, SteamConfigAdapter, SaveApiProtocol)
+    library.py                       # LibraryService — sync engine
+    saves.py                         # SaveService — save file sync, conflict detection
+    playtime.py                      # PlaytimeService — tracking via RomM notes
+    downloads.py                     # DownloadService — ROM downloads
+    firmware.py                      # FirmwareService — BIOS management
+    artwork.py                       # ArtworkService — SteamGridDB artwork
+    metadata.py                      # MetadataService — ROM metadata caching
+    achievements.py                  # AchievementsService — RetroAchievements
+    migration.py                     # MigrationService — RetroDECK path migration
+    _util.py                         # Shared service utilities
+  adapters/                          # I/O boundaries (~860 lines)
+    persistence.py                   # PersistenceAdapter — settings/state/cache JSON I/O
+    steam_config.py                  # SteamConfigAdapter — VDF, grid dir, Steam Input
     romm/
-      http.py                        # RomM HTTP client
-      version_router.py              # SaveApi version proxy (v46/v47)
+      http.py                        # RommHttpAdapter — HTTP client
+      version_router.py              # VersionRouter — SaveApi version proxy (v46/v47)
       save_api/
-        protocol.py                  # SaveApiProtocol interface
-        v46.py                       # RomM 4.6.1 save adapter
-        v47.py                       # RomM 4.7.0 save adapter
-  models/                            # Domain dataclasses
+        v46.py                       # SaveApiV46 — RomM 4.6.1 save adapter
+        v47.py                       # SaveApiV47 — RomM 4.7.0 save adapter
+  models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors, ES-DE config, RetroDECK paths)
 src/                                 # Frontend TypeScript
   index.tsx                          # Plugin entry, event listeners, QAM router
@@ -126,7 +127,7 @@ src/                                 # Frontend TypeScript
   utils/                             # Shortcut CRUD, sync, downloads, collections
 bin/romm-launcher                    # Bash launcher for RetroDECK
 defaults/config.json                 # 149 platform slug -> RetroDECK system mappings
-tests/                               # Backend unit tests (949 tests)
+tests/                               # Backend unit tests (951 tests)
 ```
 
 See [[Backend Architecture]] for the service/adapter design, dependency diagram, and layer enforcement rules.
