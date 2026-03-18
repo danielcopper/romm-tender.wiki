@@ -75,14 +75,19 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `romm/save_api/v47.py`    | ~40   | SaveApiV47 — RomM 4.7.0 save API adapter            |
 | `romm/version_router.py` | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
 
+### Domain (`py_modules/domain/`)
+
+| Module                        | Lines | Domain                                              |
+| ----------------------------- | ----- | --------------------------------------------------- |
+| `es_de_config.py`             | ~800  | CoreResolver + GamelistXmlEditor classes            |
+| `retrodeck_config.py`         | ~90   | RetroDECK path resolution (roms, saves, BIOS)      |
+
 ### Other
 
 | Module                    | Lines | Domain                                              |
 | ------------------------- | ----- | --------------------------------------------------- |
 | `main.py`                 | ~940  | Plugin class — callable routing, lifecycle, bootstrap |
 | `bootstrap.py`            | ~200  | Composition root — wires adapters and services      |
-| `lib/es_de_config.py`     | ~800  | CoreResolver + GamelistXmlEditor classes            |
-| `lib/retrodeck_config.py` | ~90   | RetroDECK path resolution (roms, saves, BIOS)      |
 | `lib/errors.py`           | ~80   | Exception hierarchy (RommApiError, classify_error)  |
 
 Total: ~7700 lines across services, adapters, utilities, bootstrap, and main.py.
@@ -111,7 +116,7 @@ The `VersionRouter` implements `SaveApiProtocol` and delegates to either `SaveAp
 
 ### 1. import-linter (CI-enforced)
 
-Four contracts in `.importlinter` enforce layer boundaries:
+Five contracts in `.importlinter` enforce layer boundaries:
 
 ```ini
 # Services must not import concrete adapter implementations (Protocols OK)
@@ -126,11 +131,17 @@ type = forbidden
 source_modules = adapters
 forbidden_modules = services
 
-# Utilities must not import services or adapters
+# Utilities must not import services, adapters, or domain
 [importlinter:contract:utilities-independence]
 type = forbidden
 source_modules = lib
-forbidden_modules = services, adapters
+forbidden_modules = services, adapters, domain
+
+# Domain must not import services, adapters, or lib
+[importlinter:contract:domain-independence]
+type = forbidden
+source_modules = domain
+forbidden_modules = services, adapters, lib
 
 # Services must be independent of each other
 [importlinter:contract:service-independence]

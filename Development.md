@@ -73,10 +73,11 @@ PYTHONPATH=py_modules lint-imports   # check service/adapter layer rules
 mise run lint                        # same via mise
 ```
 
-The `.importlinter` config enforces four layer boundary contracts:
+The `.importlinter` config enforces five layer boundary contracts:
 - Services must not import concrete adapter implementations (Protocols are allowed)
 - Adapters must not import services
-- Utilities (`lib/`) must not import services or adapters
+- Utilities (`lib/`) must not import services, adapters, or domain
+- Domain must not import services, adapters, or lib
 - Services must be independent of each other (no cross-service imports)
 
 See [[Backend Architecture]] for details.
@@ -116,8 +117,11 @@ py_modules/
       save_api/
         v46.py                       # SaveApiV46 — RomM 4.6.1 save adapter
         v47.py                       # SaveApiV47 — RomM 4.7.0 save adapter
+  domain/                            # Domain logic (ES-DE config, RetroDECK paths)
+    es_de_config.py                  # CoreResolver + GamelistXmlEditor
+    retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)
   models/                            # Domain dataclasses (types inlined in services)
-  lib/                               # Utilities (errors, ES-DE config, RetroDECK paths)
+  lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
   index.tsx                          # Plugin entry, event listeners, QAM router
   components/                        # React components (QAM pages, game detail UI)
