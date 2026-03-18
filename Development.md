@@ -122,7 +122,7 @@ py_modules/
     es_de_config.py                  # CoreResolver + GamelistXmlEditor
     retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)
     state_migrations.py              # Schema migration functions for state files
-    bios.py                          # BIOS status formatting
+    bios.py                          # BIOS status formatting and computation
   models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
