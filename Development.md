@@ -123,6 +123,7 @@ py_modules/
     retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)
     state_migrations.py              # Schema migration functions for state files
     bios.py                          # BIOS status formatting and computation
+    save_conflicts.py                # Save file conflict detection and resolution logic
   models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
