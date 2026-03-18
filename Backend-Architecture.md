@@ -70,10 +70,16 @@ Arrow direction: depends-on (A -> B means A uses B).
 | ------------------------- | ----- | --------------------------------------------------- |
 | `romm/http.py`            | ~320  | RomM HTTP client — auth, SSL, retry, platform map   |
 | `steam_config.py`         | ~200  | Steam VDF read/write, grid dir, Steam Input config  |
-| `persistence.py`          | ~160  | Settings/state/cache JSON I/O (atomic writes)       |
+| `persistence.py`          | ~160  | Settings/state/cache JSON I/O (atomic writes, file locking, schema versioning) |
 | `romm/save_api/v46.py`    | ~80   | SaveApiV46 — RomM 4.6.1 save API adapter            |
 | `romm/save_api/v47.py`    | ~40   | SaveApiV47 — RomM 4.7.0 save API adapter            |
 | `romm/version_router.py` | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
+
+#### PersistenceAdapter notes
+
+- **File locking**: all write methods acquire an exclusive lock via `fcntl.flock` before touching the file, preventing concurrent writes from corrupting state.
+- **Schema versioning**: every state file written by PersistenceAdapter includes a `version` field. On read, the stored version is compared against the expected version; a mismatch causes the file to be treated as absent (cache discarded, state reset to defaults) rather than loading incompatible data.
+- **Atomic writes**: data is written to a temporary file in the same directory, then renamed into place with `os.replace()`, so a crash mid-write never leaves a partial file.
 
 ### Domain (`py_modules/domain/`)
 

@@ -120,6 +120,7 @@ py_modules/
   domain/                            # Domain logic (ES-DE config, RetroDECK paths)
     es_de_config.py                  # CoreResolver + GamelistXmlEditor
     retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)
+    state_migrations.py              # Schema migration functions for state files
   models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
