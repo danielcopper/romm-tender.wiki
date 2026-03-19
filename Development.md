@@ -109,6 +109,8 @@ py_modules/
     migration.py                     # MigrationService — RetroDECK path migration
     game_detail.py                   # GameDetailService — game detail page data aggregation
     rom_removal.py                   # RomRemovalService — ROM file deletion and state cleanup
+    artwork.py                       # ArtworkService — cover art download, staging, cleanup
+    shortcut_removal.py              # ShortcutRemovalService — shortcut removal and state cleanup
     _util.py                         # Shared service utilities
   adapters/                          # I/O boundaries (~860 lines)
     persistence.py                   # PersistenceAdapter — settings/state/cache JSON I/O
@@ -126,6 +128,7 @@ py_modules/
     bios.py                          # BIOS status formatting and computation
     save_conflicts.py                # Save file conflict detection and resolution logic
     rom_files.py                     # ROM file format logic (M3U generation, launch file detection)
+    shortcut_data.py                 # Shortcut data building (registry entries, shortcut dicts)
   models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
