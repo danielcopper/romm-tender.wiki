@@ -30,7 +30,7 @@ The frontend is bundled with Rollup into a single `dist/index.js` file that Deck
 ## Testing
 
 ```bash
-python -m pytest tests/ -q     # run all 951 backend tests
+python -m pytest tests/ -q     # run all 1260+ backend tests
 mise run test                   # same thing via mise
 ```
 
@@ -85,8 +85,8 @@ See [[Backend Architecture]] for details.
 ## Code Quality
 
 - **SonarCloud** — CI-based analysis on every PR and push to main. Quality Gate enforces 80% coverage on new code, 0 bugs, 0 vulnerabilities.
-- **Ruff** — Python linting in CI.
-- **basedpyright** — Type checking in CI.
+- **Ruff** — Python linting in CI. Expanded ruleset includes B (bugbear), SIM (simplify), UP (pyupgrade), RUF (ruff-specific), and ARG (unused arguments) in addition to the base E/F rules.
+- **basedpyright** — Type checking in CI. Checks all source files including the test suite (tests/ is not excluded).
 - **import-linter** — Layer boundary enforcement in CI (see Linting section above).
 - **pytest-cov** — Branch coverage reported to SonarCloud.
 
@@ -96,8 +96,8 @@ See [[Backend Architecture]] for details.
 main.py                              # Plugin entry point, callable routing, bootstrap
 py_modules/
   bootstrap.py                       # Composition root — wires adapters and services
-  services/                          # Business logic (9 services, ~4900 lines)
-    protocols.py                     # Protocol interfaces (HttpAdapter, SteamConfigAdapter, SaveApiProtocol)
+  services/                          # Business logic (14 services)
+    protocols.py                     # Protocol interfaces (14+ typed Protocols — adapter, cross-service, infrastructure)
     library.py                       # LibraryService — sync engine
     saves.py                         # SaveService — save file sync, conflict detection
     playtime.py                      # PlaytimeService — tracking via RomM notes
@@ -129,6 +129,7 @@ py_modules/
     save_conflicts.py                # Save file conflict detection and resolution logic
     rom_files.py                     # ROM file format logic (M3U generation, launch file detection)
     shortcut_data.py                 # Shortcut data building (registry entries, shortcut dicts)
+    sync_state.py                    # SyncState enum for sync lifecycle
   models/                            # Domain dataclasses (types inlined in services)
   lib/                               # Utilities (errors)
 src/                                 # Frontend TypeScript
@@ -140,7 +141,7 @@ src/                                 # Frontend TypeScript
   utils/                             # Shortcut CRUD, sync, downloads, collections
 bin/romm-launcher                    # Bash launcher for RetroDECK
 defaults/config.json                 # 149 platform slug -> RetroDECK system mappings
-tests/                               # Backend unit tests (951 tests)
+tests/                               # Backend unit tests (1260+ tests)
 ```
 
 See [[Backend Architecture]] for the service/adapter design, dependency diagram, and layer enforcement rules.

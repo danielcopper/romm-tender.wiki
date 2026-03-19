@@ -33,14 +33,28 @@ bootstrap.py (composition root)
 │   DownloadService      PlaytimeService                  │
 │   FirmwareService      SteamGridService                 │
 │   MetadataService      AchievementsService              │
-│   MigrationService                                      │
+│   MigrationService     GameDetailService                │
+│   ArtworkService       RomRemovalService                │
+│   ShortcutRemovalService                                │
 └────────────────────────┬────────────────────────────────┘
                          │ depend on
 ┌────────────────────────▼────────────────────────────────┐
 │ Protocols (services/protocols.py)                       │
-│   HttpAdapter          — request, download, upload      │
+│   RommApiProtocol      — HTTP request, download, upload │
 │   SteamConfigAdapter   — VDF ops, grid dir, app IDs     │
 │   SaveApiProtocol      — list/download/upload saves     │
+│   BiosChecker          — BIOS file presence checks      │
+│   AchievementsReader   — RA progress queries            │
+│   ArtworkManager       — cover art staging/cleanup      │
+│   MetadataExtractor    — ROM metadata lookups           │
+│   RetryStrategy        — HTTP retry behaviour           │
+│   StatePersister       — state dict I/O                 │
+│   SettingsPersister    — settings dict I/O              │
+│   EventEmitter         — frontend event delivery        │
+│   DebugLogger          — structured debug logging       │
+│   SystemResolver       — RetroDECK path resolution      │
+│   SavesPathProvider    — save file path resolution      │
+│   SyncStateRef         — sync lifecycle state ref       │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -50,19 +64,23 @@ Arrow direction: depends-on (A -> B means A uses B).
 
 ### Services (`py_modules/services/`)
 
-| Module              | Lines  | Domain                                                      |
-| ------------------- | ------ | ----------------------------------------------------------- |
-| `library.py`        | ~1100  | LibraryService — fetch ROMs, create shortcuts, artwork staging |
-| `saves.py`          | ~1220  | SaveService — upload/download .srm, conflict detection      |
-| `downloads.py`      | ~600   | DownloadService — ZIP extraction, M3U, queue, progress      |
-| `firmware.py`       | ~520   | FirmwareService — registry, downloads, per-core filtering   |
-| `steamgrid.py`      | ~380   | SteamGridService — SteamGridDB fetch, cache, icons          |
-| `migration.py`      | ~300   | MigrationService — RetroDECK path change detection, file migration |
-| `playtime.py`       | ~280   | PlaytimeService — session recording, RomM notes             |
-| `achievements.py`   | ~250   | AchievementsService — progress, caching, RA username        |
-| `metadata.py`       | ~130   | MetadataService — ROM metadata caching, 7-day TTL, app_id mapping |
-| `protocols.py`      | ~130   | Protocol interfaces (HttpAdapter, SteamConfigAdapter, SaveApiProtocol) |
-| `_util.py`          | ~30    | Shared service utilities (run_api_sync)                     |
+| Module                  | Lines  | Domain                                                      |
+| ----------------------- | ------ | ----------------------------------------------------------- |
+| `library.py`            | ~1100  | LibraryService — fetch ROMs, create shortcuts, artwork staging |
+| `saves.py`              | ~1220  | SaveService — upload/download .srm, conflict detection      |
+| `downloads.py`          | ~600   | DownloadService — ZIP extraction, M3U, queue, progress      |
+| `firmware.py`           | ~520   | FirmwareService — registry, downloads, per-core filtering   |
+| `steamgrid.py`          | ~380   | SteamGridService — SteamGridDB fetch, cache, icons          |
+| `migration.py`          | ~300   | MigrationService — RetroDECK path change detection, file migration |
+| `playtime.py`           | ~280   | PlaytimeService — session recording, RomM notes             |
+| `achievements.py`       | ~250   | AchievementsService — progress, caching, RA username        |
+| `game_detail.py`        | ~200   | GameDetailService — game detail page data aggregation       |
+| `artwork.py`            | ~180   | ArtworkService — cover art download, staging, cleanup       |
+| `rom_removal.py`        | ~160   | RomRemovalService — ROM file deletion and state cleanup     |
+| `shortcut_removal.py`   | ~140   | ShortcutRemovalService — shortcut removal and state cleanup |
+| `metadata.py`           | ~130   | MetadataService — ROM metadata caching, 7-day TTL, app_id mapping |
+| `protocols.py`          | ~200   | Protocol interfaces (14+ typed Protocols — adapter, cross-service, infrastructure) |
+| `_util.py`              | ~30    | Shared service utilities (run_api_sync)                     |
 
 ### Adapters (`py_modules/adapters/`)
 
@@ -72,8 +90,8 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `steam_config.py`         | ~200  | Steam VDF read/write, grid dir, Steam Input config  |
 | `persistence.py`          | ~160  | Settings/state/cache JSON I/O (atomic writes, file locking, schema versioning) |
 | `romm/save_api/v46.py`    | ~80   | SaveApiV46 — RomM 4.6.1 save API adapter            |
+| `romm/version_router.py`  | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
 | `romm/save_api/v47.py`    | ~40   | SaveApiV47 — RomM 4.7.0 save API adapter            |
-| `romm/version_router.py` | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
 
 #### PersistenceAdapter notes
 
@@ -83,10 +101,18 @@ Arrow direction: depends-on (A -> B means A uses B).
 
 ### Domain (`py_modules/domain/`)
 
+Domain modules contain pure logic with no I/O and no Decky imports. Configuration dependencies (paths, resolvers) are injected via `configure()` or constructor parameters rather than imported directly.
+
 | Module                        | Lines | Domain                                              |
 | ----------------------------- | ----- | --------------------------------------------------- |
 | `es_de_config.py`             | ~800  | CoreResolver + GamelistXmlEditor classes            |
 | `retrodeck_config.py`         | ~90   | RetroDECK path resolution (roms, saves, BIOS)      |
+| `bios.py`                     | ~80   | BIOS status formatting and computation              |
+| `save_conflicts.py`           | ~70   | Save file conflict detection and resolution logic   |
+| `rom_files.py`                | ~60   | ROM file format logic (M3U generation, launch file detection) |
+| `shortcut_data.py`            | ~50   | Shortcut data building (registry entries, shortcut dicts) |
+| `state_migrations.py`         | ~40   | Schema migration functions for state files          |
+| `sync_state.py`               | ~20   | SyncState enum (idle, running, cancelling)          |
 
 ### Other
 
@@ -104,17 +130,34 @@ The composition root has two functions:
 
 1. **`bootstrap()`** — creates adapter instances (PersistenceAdapter, RommHttpAdapter, SteamConfigAdapter, VersionRouter). Called early in `Plugin._main()` before state is loaded.
 
-2. **`wire_services()`** — creates all 9 service instances, injecting adapters and live state references. Called after state dicts are populated so services get fully-initialized references.
+2. **`wire_services()`** — creates all 13 service instances, injecting adapters and live state references. Called after state dicts are populated so services get fully-initialized references.
 
 This two-phase approach exists because services need references to state dicts that are loaded by adapters in between.
 
 ## Protocol Interfaces
 
-Services never import concrete adapter implementations. Instead, they depend on Protocol interfaces:
+Services never import concrete adapter implementations. Instead, they depend on Protocol interfaces defined in `services/protocols.py`. Protocols are grouped by concern:
 
-- **`HttpAdapter`** (`services/protocols.py`) — defines `request()`, `download()`, `json_request()`, `upload_multipart()`, `with_retry()`, etc.
-- **`SteamConfigAdapter`** (`services/protocols.py`) — defines `grid_dir()`, `read_shortcuts()`, `write_shortcuts()`, `set_steam_input_config()`.
-- **`SaveApiProtocol`** (`services/protocols.py`) — defines `list_saves()`, `download_save()`, `upload_save()`, `delete_save()`.
+**Adapter protocols** (implemented by adapters):
+- **`RommApiProtocol`** — defines `request()`, `download()`, `json_request()`, `upload_multipart()`, etc.
+- **`SteamConfigAdapter`** — defines `grid_dir()`, `read_shortcuts()`, `write_shortcuts()`, `set_steam_input_config()`.
+- **`SaveApiProtocol`** — defines `list_saves()`, `download_save()`, `upload_save()`, `delete_save()`.
+
+**Cross-service protocols** (services injected into other services):
+- **`BiosChecker`** — BIOS file presence checks (FirmwareService → LibraryService).
+- **`AchievementsReader`** — RA progress queries (AchievementsService → GameDetailService).
+- **`ArtworkManager`** — cover art staging and cleanup (ArtworkService → LibraryService).
+- **`MetadataExtractor`** — ROM metadata lookups (MetadataService → LibraryService, GameDetailService).
+
+**Infrastructure protocols** (injected from `main.py` / `bootstrap.py`):
+- **`RetryStrategy`** — HTTP retry behaviour (with_retry, is_retryable).
+- **`StatePersister`** — state dict I/O (save_state, load_state).
+- **`SettingsPersister`** — settings dict I/O (save_settings, load_settings).
+- **`EventEmitter`** — frontend event delivery (emit).
+- **`DebugLogger`** — structured debug logging (log_debug).
+- **`SystemResolver`** — RetroDECK path resolution.
+- **`SavesPathProvider`** — save file path resolution.
+- **`SyncStateRef`** — sync lifecycle state reference (get/set SyncState enum value).
 
 The `VersionRouter` implements `SaveApiProtocol` and delegates to either `SaveApiV46` or `SaveApiV47` based on the detected RomM server version.
 
@@ -163,18 +206,20 @@ All internal methods use `_` prefix. Public callables (exposed to frontend via `
 
 ## Service Dependency Summary
 
-| Service              | Depends on (injected)                                    |
-| -------------------- | -------------------------------------------------------- |
-| **LibraryService**   | HttpAdapter, SteamConfigAdapter, MetadataService*        |
-| **SaveService**      | SaveApiProtocol, with_retry/is_retryable callbacks       |
-| **PlaytimeService**  | SaveApiProtocol, with_retry/is_retryable callbacks       |
-| **DownloadService**  | HttpAdapter                                              |
-| **FirmwareService**  | HttpAdapter                                              |
-| **SteamGridService** | HttpAdapter, SteamConfigAdapter                          |
-| **MetadataService**  | HttpAdapter                                              |
-| **AchievementsService** | HttpAdapter                                           |
-| **MigrationService** | (state + callbacks only, no adapter dependency)          |
-
-*MetadataService is injected into LibraryService as a collaborator, not imported — preserving the independence contract.
+| Service                    | Depends on (injected)                                    |
+| -------------------------- | -------------------------------------------------------- |
+| **LibraryService**         | RommApiProtocol, SteamConfigAdapter, ArtworkManager, MetadataExtractor |
+| **SaveService**            | SaveApiProtocol, RetryStrategy                           |
+| **PlaytimeService**        | SaveApiProtocol, RetryStrategy                           |
+| **DownloadService**        | RommApiProtocol                                          |
+| **FirmwareService**        | RommApiProtocol                                          |
+| **SteamGridService**       | RommApiProtocol, SteamConfigAdapter                      |
+| **MetadataService**        | RommApiProtocol                                          |
+| **AchievementsService**    | RommApiProtocol                                          |
+| **MigrationService**       | (state + callbacks only, no adapter dependency)          |
+| **GameDetailService**      | RommApiProtocol, AchievementsReader, MetadataExtractor   |
+| **ArtworkService**         | RommApiProtocol, SteamConfigAdapter                      |
+| **RomRemovalService**      | StatePersister, EventEmitter                             |
+| **ShortcutRemovalService** | SteamConfigAdapter, StatePersister, EventEmitter         |
 
 All services also receive shared state dicts (`state`, `settings`, `save_sync_state`, etc.) and utility callbacks (`save_state`, `emit`, `log_debug`) by constructor injection.
