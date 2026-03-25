@@ -24,18 +24,142 @@ Verified against RomM v4.6.1.
 - Server-side conflict detection (no HTTP 409 responses)
 - `device_id` param — accepted but ignored on POST /api/saves
 
+## RomM Save API (v4.7.0)
+
+RomM v4.7.0 adds save slots, server-side device tracking, and content hashing.
+
+| Endpoint | Method | Notes |
+|---|---|---|
+| `/api/saves?rom_id={id}` | GET | Returns array. Each item now includes `slot`, `file_name_no_tags`, `file_extension`, `content_hash`, and `device_syncs` array. |
+| `/api/saves/{id}` | GET | Single save metadata with v4.7 fields |
+| `/api/saves?rom_id={id}&emulator={emulator}&slot={slot}` | POST | Creates a new save entry. Slot-aware: `slot=default` causes RomM to append a timestamp to the filename (e.g. `Game.srm` becomes `Game [2026-03-24_15-18-50].srm`). Same filename + same slot = upsert. Different slot = new entry. |
+| `/api/saves/{id}` | PUT | Updates file content only. No metadata changes, no new entry created. |
+| `/api/saves/{id}/content` | GET | Binary download by save ID (new in v4.7) |
+| `/api/devices` | POST | Register a device. Accepts hostname, platform, client info. Returns `device_id` (UUID). |
+
+**New parameters on POST:**
+- `slot` — slot name (e.g. `"default"`). If omitted, save has `slot=null` (legacy behavior).
+- `autocleanup_limit` — max save versions retained per slot (default: 10).
+- `device_id` — server-registered device UUID. Used to populate `device_syncs` per save.
+
+**New fields on save metadata:**
+- `slot` — the slot this save belongs to (string or null)
+- `file_name_no_tags` — base filename without timestamp tags (e.g. `Game` from `Game [2026-03-24_15-18-50].srm`)
+- `file_extension` — file extension (e.g. `srm`)
+- `content_hash` — MD5 hash of the save file content (eliminates download-and-hash slow path)
+- `device_syncs` — array of per-device sync records: `device_id`, `device_name`, `is_current`, `last_synced_at`
+
+## Save Slots
+
+RomM v4.7 introduces **save slots** — named containers for save files. This enables multi-save workflows (e.g., different save states per device).
+
+### How slots work
+
+- Each save on RomM belongs to a slot (or has `slot=null` for legacy pre-slot saves)
+- Save identity on RomM: `(user_id, rom_id, filename)` **within a slot**
+- `POST /api/saves` with `slot=default` causes RomM to append a timestamp to the filename: `Game.srm` becomes `Game [2026-03-24_15-18-50].srm`
+- Same filename + same slot = overwrites (upsert). Different slot = new save entry.
+- `PUT /api/saves/{id}` updates file content only, no metadata changes. No new entry created.
+- `autocleanup_limit` parameter controls how many stacked versions are retained per slot
+
+### Our default behavior
+
+- Every game gets a `default` slot (configurable in QAM settings as "Default Save Slot")
+- First upload = POST (creates save entry with timestamp filename, server assigns ID)
+- All subsequent syncs = PUT to the tracked `save_id` (content update, no stacking)
+- Normal single-device flow: exactly 1 save entry per game per slot
+- Multi-device: all devices share the same save entry via `tracked_save_id`
+
+### The `none` slot (legacy)
+
+- Saves uploaded before v2 (or without slot parameter) have `slot=null`
+- These are separate entries from `slot="default"` — different slot = different save
+- The Slot Setup Wizard detects these and lets users choose how to handle them
+
+### Not yet implemented
+
+- Save slot migration (moving saves between slots with delete+recreate)
+- Manually selecting a specific save if multiple exist in one slot
+
 ## Device Registration
 
 Each machine running the plugin registers as a device with the RomM server. This allows RomM to track which device uploaded each save.
 
-**How it works**:
+### RomM v4.6.1
+
 1. On first use, the plugin generates a UUID v4 and stores it as `device_id` in `save_sync_state.json`
 2. The `device_id` persists across plugin restarts and is reused for all save operations
 3. The `device_id` is stored in local state and playtime note content for future 4.7.x compatibility
 
-**Note**: In RomM 4.6.1, `device_id` is **not** sent in API calls (the param is accepted but ignored). Device tracking is entirely client-side. RomM 4.7.0+ adds proper server-side device registration via `POST /api/devices`.
+In RomM 4.6.1, `device_id` is **not** sent in API calls (the param is accepted but ignored). Device tracking is entirely client-side.
 
-**RomM account requirement**: Save games in RomM are tied to the authenticated user account. Users must use their own RomM account (not a shared/generic one) so saves are correctly attributed per user, per device.
+### RomM v4.7.0+
+
+1. On first use with save sync enabled, the plugin calls `POST /api/devices` with hostname, platform, client info
+2. Server returns a `device_id` (UUID) stored as `server_device_id` in state
+3. This ID is passed to `list_saves` (populates `device_syncs` per save) and `upload_save` / `download_save_content` (tracks sync status)
+4. `device_syncs` array on each save shows per-device sync status: `device_id`, `device_name`, `is_current`, `last_synced_at`
+5. `is_current = false` means another device uploaded since our last sync
+6. Server returns HTTP 409 on POST when device has stale sync record (additional safety net)
+
+### Upgrade path
+
+If the plugin was previously on v4.6 (local-only UUID), it detects v4.7 on next startup and registers with the server automatically. The `ensure_device_registered` callable does a heartbeat first to detect the server version.
+
+### RomM account requirement
+
+Save games in RomM are tied to the authenticated user account. Users must use their own RomM account (not a shared/generic one) so saves are correctly attributed per user, per device.
+
+## Emulator Tags
+
+The `emulator` parameter on RomM save uploads determines the server-side folder path: `saves/{system}/{rom_id}/{emulator}/`
+
+**Format:** `retroarch-{core}` where core is the libretro core name without `_libretro` suffix, lowercased.
+- Examples: `retroarch-mgba`, `retroarch-snes9x`, `retroarch-swanstation`
+- Fallback: `retroarch` if core resolution fails (e.g., ES-DE config parse error)
+
+**Important:** Emulator tag is **immutable** on RomM — set on creation, cannot be changed later. This means saves created before v2 have `emulator=retroarch` and will keep that tag. New saves created with slots get the correct `retroarch-{core}` tag.
+
+For future standalone emulator support (Phase 9): just the emulator name, e.g. `duckstation`.
+
+## Save Matching Logic
+
+When syncing, local files must be matched to server saves. RomM's slot system adds timestamps to filenames, so simple filename matching no longer works.
+
+### Matching priority (per local file)
+
+1. **`tracked_save_id` from state** — exact server ID lookup (most reliable)
+2. **Filename match** — server has identical filename (legacy/no-slot saves)
+3. **Slot fallback** — no match found, pick newest server save in active slot (recovery after state reset)
+
+### Server-only saves (no local match)
+
+- Grouped by base name (`file_name_no_tags`), only newest per group is shown/downloaded
+- Older versions in the same slot as an already-matched save are skipped
+- Downloaded with the correct local filename (`rom_name.srm`), not the server's timestamp filename
+
+### Implementation
+
+This logic lives in `domain/save_sync.py:match_local_to_server_saves()` — a pure function with no I/O, used by both `_sync_rom_saves` and `_get_save_status_io`.
+
+## Slot Setup Wizard
+
+Before save sync can operate for a game, the user must choose which slot to track. This is managed by the `slot_confirmed` flag in per-game state.
+
+### Scenarios on first use
+
+| Scenario | Local | Server | Behavior |
+|---|---|---|---|
+| A | No saves | Has saves | Wizard: choose which server slot to track |
+| B | Has saves | No saves | Auto-configure with default slot (no prompt) |
+| C | Has saves | Has saves (other slots) | Wizard: upload to default or track server slot |
+| D | -- | -- | Manual slot switch in game detail |
+| E | Has saves | Has saves in default slot | Wizard: track default or use different slot |
+
+### Where the check happens
+
+- **Game detail page (SAVES tab):** shows wizard instead of save list when `slot_confirmed=false`
+- **Play button:** checks before launch. If not configured and server has saves, redirects to SAVES tab. If no server saves, auto-configures with default.
 
 ## Save File Discovery
 
@@ -103,6 +227,16 @@ Save sync uses a three-way comparison model rather than simple two-way timestamp
 1. **Local file** — the current `.srm` file on disk. Identified by MD5 hash and filesystem mtime.
 2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_sync_hash` (per-file, under `saves.<rom_id>.files.<filename>`).
 3. **Server save** — the version stored on the RomM server. RomM 4.6.1 has no `content_hash` field, so the plugin uses a hybrid approach: **fast path** compares `updated_at` + `file_size_bytes` against stored values (both unchanged → no server change); **slow path** (when timestamps differ) downloads the server save to a temp file, computes its MD5 hash, and compares against the snapshot.
+
+### RomM v4.7 enhancement
+
+When `device_syncs` are available, the plugin uses `is_current` for faster server-change detection:
+- `is_current = true` — server unchanged since our last sync — no server change
+- `is_current = false` — another device uploaded since our last sync — server changed
+
+Falls back to v4.6 three-way comparison when `device_syncs` are not available.
+
+The action determination logic (`domain/save_sync.py:determine_sync_action()`) checks v4.7 device sync info first, then falls back to v4.6 fast-path, then assumes server changed as a safe default.
 
 ### Why three-way is better than two-way
 
@@ -220,12 +354,17 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
   "version": 1,
   "device_id": "550e8400-e29b-41d4-a716-446655440000",
   "device_name": null,
+  "server_device_id": "81445610-e5a1-46b5-9389-9d159f99c21c",
   "saves": {
     "42": {
-      "emulator": "retroarch",
+      "emulator": "retroarch-mgba",
       "system": "gba",
+      "active_slot": "default",
+      "slot_confirmed": true,
+      "last_synced_core": "mgba_libretro",
       "files": {
         "game.srm": {
+          "tracked_save_id": 18,
           "last_sync_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "last_sync_at": "2026-02-17T10:30:00+00:00",
           "last_sync_server_updated_at": "2026-02-17T10:30:00+00:00",
@@ -265,7 +404,9 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
     "conflict_mode": "ask_me",
     "sync_before_launch": true,
     "sync_after_exit": true,
-    "clock_skew_tolerance_sec": 60
+    "clock_skew_tolerance_sec": 60,
+    "default_slot": "default",
+    "autocleanup_limit": 10
   }
 }
 ```
@@ -277,10 +418,15 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 | `version` | integer | State schema version (currently 1) |
 | `device_id` | string (UUID v4) | Unique identifier for this machine, generated on first use |
 | `device_name` | string / null | Human-readable device name (reserved for future use) |
+| `server_device_id` | string / null | RomM server device UUID (v4.7+). Null on v4.6. |
 | `saves` | object | Per-ROM sync metadata, keyed by `rom_id` (string) |
-| `saves.<id>.emulator` | string | Emulator type (currently always `"retroarch"`) |
+| `saves.<id>.emulator` | string | Emulator tag used for uploads (e.g. `"retroarch-mgba"`). See "Emulator Tags" section. |
 | `saves.<id>.system` | string | RetroDECK system slug (e.g. `"gba"`, `"snes"`) |
+| `saves.<id>.active_slot` | string | Which RomM slot this game syncs to (e.g. `"default"`) |
+| `saves.<id>.slot_confirmed` | boolean | Whether user has explicitly chosen their slot (see "Slot Setup Wizard") |
+| `saves.<id>.last_synced_core` | string / null | RetroArch core used at last sync (for core change detection, e.g. `"mgba_libretro"`) |
 | `saves.<id>.files` | object | Per-file sync state, keyed by filename (e.g. `"game.srm"`) |
+| `saves.<id>.files.<fn>.tracked_save_id` | integer / null | RomM save ID tracked for PUT updates. Survives filename changes from slot timestamps. |
 | `saves.<id>.files.<fn>.last_sync_hash` | MD5 hex string | Hash of save file at last sync (the "common ancestor" for three-way) |
 | `saves.<id>.files.<fn>.last_sync_at` | ISO-8601 string | Timestamp of last successful sync |
 | `saves.<id>.files.<fn>.last_sync_server_updated_at` | ISO-8601 string | Server's `updated_at` at last sync (for fast-path change detection) |
@@ -300,6 +446,8 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 | `settings.sync_before_launch` | boolean | Auto-sync saves before game launch |
 | `settings.sync_after_exit` | boolean | Auto-sync saves after game exit |
 | `settings.clock_skew_tolerance_sec` | integer | Tolerance in seconds for `newest_wins` mode (default: 60) |
+| `settings.default_slot` | string | Default slot name for new games (default: `"default"`) |
+| `settings.autocleanup_limit` | integer | Max save versions per slot on server (default: 10) |
 
 ## Session Detection
 
@@ -365,22 +513,16 @@ The note `id` is cached locally in `save_sync_state.json` to avoid fetching the 
 
 ### Future: RomM 4.7.x
 
-RomM 4.7.0-alpha.1 (released 2026-02-12) introduces features that would significantly simplify our save sync:
+RomM 4.7.0-alpha.1 (released 2026-02-12) introduces features that significantly simplify save sync. See the "RomM Save API (v4.7.0)" section above for the full endpoint reference.
 
-| Feature | 4.6.1 (current) | 4.7.0+ |
+| Feature | 4.6.1 | 4.7.0+ |
 |---|---|---|
 | Device tracking | Client-side `device_id` in local state | Server-side `POST /api/devices` |
-| Change detection | Hybrid: timestamp + download-and-hash | `content_hash` field in SaveSchema |
+| Change detection | Hybrid: timestamp + download-and-hash | `content_hash` field in SaveSchema + `is_current` from device_syncs |
 | Save download | `download_path` URL from metadata | `GET /api/saves/{id}/content` |
-| Conflict detection | Client-side three-way comparison | Server-side HTTP 409 on stale uploads |
-| Save slots | Not available | Multiple save versions per ROM |
-
-**When the user upgrades to 4.7+**, the plugin can:
-- Register as a device via `POST /api/devices` for proper server tracking
-- Use `content_hash` for change detection (eliminates download-and-hash slow path)
-- Use `GET /api/saves/{id}/content` for binary downloads
-- Rely on server-side 409 conflicts instead of client-side three-way detection
-- Notes GET bug (`GET /api/roms/{id}/notes` 500 error) may be fixed
+| Conflict detection | Client-side three-way comparison only | Three-way + server-side `is_current` fast path, HTTP 409 safety net |
+| Save slots | Not available | Multiple save versions per ROM with named slots |
+| Emulator tags | Always `"retroarch"` | Core-specific: `"retroarch-mgba"`, `"retroarch-snes9x"`, etc. |
 
 **Feature request #1225** (dedicated playtime API) is still open. Until it ships, playtime continues to use notes-based storage.
 
@@ -421,3 +563,11 @@ RomM currently supports `last_played` timestamps but does not have a dedicated p
 ### Emulator save states not synced
 
 RetroArch save states (`<states_path>/{system}/`, where `<states_path>` comes from `retrodeck.json` → `paths.states_path`) are not synced. Only SRAM saves (`.srm`) are handled. Save states are large, emulator-version-specific, and not portable between different RetroArch core versions.
+
+### Save slot migration not yet implemented
+
+Moving saves between slots (delete old + create new) requires explicit user action. Currently the user can only choose which slot to track, not migrate saves between them.
+
+### Manual save version selection not implemented
+
+If a slot has multiple stacked versions (from POST operations), the plugin always syncs with the newest. Selecting a specific older version is not supported.
