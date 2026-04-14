@@ -89,6 +89,9 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `romm/http.py`            | ~320  | RomM HTTP client — auth, SSL, retry, platform map   |
 | `steam_config.py`         | ~200  | Steam VDF read/write, grid dir, Steam Input config  |
 | `persistence.py`          | ~160  | Settings/state/cache JSON I/O (atomic writes, file locking, schema versioning) |
+| `retroarch_core_info.py`  | ~100  | `RetroArchCoreInfoAdapter` — reads RetroArch core `.info` files (`corename`, metadata) |
+| `retrodeck_paths.py`      | ~70   | `RetroDeckPathsAdapter` — reads `retrodeck.json` for ROMs, saves, BIOS, home directory paths |
+| `retroarch_config.py`     | ~40   | `RetroArchConfigAdapter` — reads `retroarch.cfg` for save-sort settings (room to grow) |
 | `romm/save_api/v46.py`    | ~80   | SaveApiV46 — RomM 4.6.1 save API adapter            |
 | `romm/version_router.py`  | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
 | `romm/save_api/v47.py`    | ~40   | SaveApiV47 — RomM 4.7.0 save API adapter            |
@@ -105,14 +108,16 @@ Domain modules contain pure logic with no I/O and no Decky imports. Configuratio
 
 | Module                        | Lines | Domain                                              |
 | ----------------------------- | ----- | --------------------------------------------------- |
-| `es_de_config.py`             | ~800  | CoreResolver + GamelistXmlEditor classes            |
-| `retrodeck_config.py`         | ~90   | RetroDECK path resolution (roms, saves, BIOS)      |
+| `es_de_config.py`             | ~800  | CoreResolver + GamelistXmlEditor classes (grandfathered — does its own I/O; refactor tracked by [#205](https://github.com/danielcopper/decky-romm-sync/issues/205)) |
 | `bios.py`                     | ~80   | BIOS status formatting and computation              |
 | `save_conflicts.py`           | ~70   | Save file conflict detection and resolution logic   |
 | `rom_files.py`                | ~60   | ROM file format logic (M3U generation, launch file detection) |
 | `shortcut_data.py`            | ~50   | Shortcut data building (registry entries, shortcut dicts) |
 | `state_migrations.py`         | ~40   | Schema migration functions for state files          |
+| `retroarch_core_info.py`      | ~30   | Pure parser for RetroArch `.info` file format (`parse_core_info`) |
 | `sync_state.py`               | ~20   | SyncState enum (idle, running, cancelling)          |
+
+**Config-source parsers** — modules that read RetroDECK/RetroArch/ES-DE configuration and metadata from local files follow a dedicated domain+adapter template (pure parse in domain, I/O in adapter, callback protocol into services). The full pattern, source catalog, question-to-source mapping, and a decisions log are documented on the [[Config Source Parsers]] page. New parsers should follow that template rather than growing `es_de_config.py`.
 
 ### Other
 

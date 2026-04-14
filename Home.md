@@ -26,6 +26,7 @@ Developer-oriented documentation for contributors and those interested in the in
 
 - **[[Steam Non-Steam Shortcuts]]** — AddShortcut API, VDF format, app ID generation
 - **[[Backend Architecture]]** — Service/adapter architecture, dependency diagram, boundary enforcement
+- **[[Config Source Parsers]]** — One-parser-per-source principle, source catalog, parser layout template for local config/metadata files
 - **[[Development]]** — Developer setup, building, testing, dev reload
 - **[[Save File Sync Architecture]]** — Three-way conflict detection, session tracking, state schema, device registration
 - **[[Steam Remote Play and Cross-Device Shortcuts]]** — Remote Play discovery protocol, phantom shortcuts, detection APIs
