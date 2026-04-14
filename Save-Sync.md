@@ -75,6 +75,37 @@ Tap **Keep Local** to upload your local save (overwriting the server version) or
 
 Games with pending conflicts can still be launched — they use the existing local save. In "Ask Me" mode, the game detail page shows a "Resolve Conflict" indicator instead of the normal play button until conflicts are resolved.
 
+## Core Switch Warning
+
+When you switch the emulator core for a game (e.g., from mGBA to gpSP for GBA), the plugin detects the change and shows a warning before launching. This is because some cores use incompatible save formats — launching with a different core may overwrite your existing save with data the previous core can't read.
+
+The warning shows which core you're switching from and to. You can:
+- **Continue** — launch with the new core (your save may be overwritten)
+- **Cancel** — go back and switch the core back before launching
+
+### Per-game override warning (temporary)
+
+You may see a second warning box in the same dialog titled **Per-Game Core Switch Not Working**. This is a temporary notice about a RetroDECK bug (tracked in [#210](https://github.com/danielcopper/decky-romm-sync/issues/210)): per-game core overrides are currently ignored for ROMs whose filenames contain special characters like parentheses (`()`), brackets (`[]`), or other punctuation. For those ROMs, switching the core per-game has no effect — RetroDECK silently falls back to the system-wide core.
+
+**Workaround**: switch the core **system-wide** via the QAM panel (Core Switching) rather than per-game. This second warning will disappear from the dialog once RetroDECK fixes the underlying issue.
+
+### Which cores are compatible?
+
+Most cores for the same system produce compatible `.srm` saves because the save format is defined by the original hardware, not the emulator. However, there are exceptions:
+
+| System | Cores | Compatible? | Notes |
+| --- | --- | --- | --- |
+| SNES | Snes9x, Supafaust, bsnes | Yes | All dump raw cartridge SRAM identically |
+| PSX | Beetle PSX, PCSX ReARMed | Generally yes | Both use RetroArch's `.srm` memory card convention, but verify after switching — historical edge cases exist with memory card handling |
+| N64 | Mupen64Plus, ParaLLEl | Generally yes | ParaLLEl-N64 is based on Mupen64Plus-next and shares save logic; save-type auto-detection can occasionally mismatch between cores |
+| GBA | mGBA, VBA-M | Generally yes | Minor edge cases with save type detection |
+| **GBA** | **mGBA ↔ gpSP** | **No** | **gpSP uses different save type detection; may corrupt saves** |
+| **NDS** | **MelonDS ↔ DeSmuME** | **No** | **Completely different save formats** |
+
+> **If in doubt, don't switch cores mid-playthrough.** Before switching, back up your `.srm` file — copy it somewhere safe (e.g. a `saves-backup/` folder). If the new core loads your save correctly, you can delete the backup. If it doesn't, you can restore the backup and switch the core back.
+
+<!-- TODO: Expand this section with more tested core combinations as user reports come in -->
+
 ## Failed Syncs
 
 If a sync operation fails (server unreachable, network error, etc.), it appears in the **Failed Syncs** section of the Save Sync settings page. You can:
