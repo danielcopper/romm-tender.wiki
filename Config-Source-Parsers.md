@@ -181,6 +181,46 @@ The service receives callbacks, not an adapter. It has no knowledge of which fil
 
 **Grandfathered entries:** existing code that predates the service/adapter layering. Not actively broken, but new features should not extend those modules further. Any new field or capability should go into a new, properly layered parser rather than growing the domain module.
 
+## Known consumer gaps
+
+One-parser-per-source compliance has two sides, and this page historically only covered one of them:
+
+1. **Parser inventory (covered above).** Does each source have exactly one parser? Does that parser live in the right layer? Does it refuse to cross-contaminate?
+2. **Consumer compliance (this section).** Does every service method that asks a question route it through the right parser? It is possible — and has happened in practice — for every parser to be individually correct while a consumer still builds the wrong answer by calling the wrong parser or by forgetting to call a parser at all.
+
+The gap below is the consumer-side cautionary tale that motivated adding this section.
+
+### Case study: SaveService missed the RetroArch corename after #208
+
+[#208](https://github.com/danielcopper/decky-romm-sync/issues/208) introduced the `RetroArchCoreInfoAdapter` precisely to fix the "ES-DE label leaks into RetroArch save path" bug described in the [Worked example](#worked-example-es-de-label-vs-retroarch-corename) above. That PR correctly updated `MigrationService` to ask ES-DE which core is active and then ask the RetroArch `.info` parser for the canonical `corename`. The parser was written, the protocol was defined, and the migration flow was fixed.
+
+It was not until PR #227 had already merged, during live-testing on a real Steam Deck, that the second shoe dropped: `SaveService._get_rom_save_info` — which every save-sync flow on every game launch routes through — was still calling `domain.save_path.resolve_save_dir(..., sort_by_core=True)` **without** the resolved `core_name` argument. The domain function's guard `if sort_by_core and core_name:` silently skipped the core subdir branch, so every save path fell back to `{saves_base}/{system}/` instead of `{saves_base}/{system}/{corename}/`.
+
+The live reproduction: a user restored a Mario Golf save from the game detail page. RetroArch had `sort_savefiles_enable = "true"`, so the migrated save lived at `saves/gba/mGBA/Mario Golf - Advance Tour (USA).srm`. The restore wrote to `saves/gba/Mario Golf - Advance Tour (USA).srm` — the parent directory. RetroArch at launch read from the core subdir, so the restored save was invisible to the game.
+
+The parsers were fine. The migration consumer was fine. The save-sync consumer was not, because during the #208 fix the author only updated the consumer that the issue explicitly named and did not audit other call sites for the same mistake. That omission is exactly what the "one parser per source" principle is supposed to prevent — but the principle had been documented only as parser-side guidance and never applied as an audit criterion against the existing codebase.
+
+[#232](https://github.com/danielcopper/decky-romm-sync/issues/232) closed the SaveService gap and added this section to make the consumer-compliance dimension explicit.
+
+### Consumer checklist for reviewers
+
+When reviewing a PR that touches save-path resolution, core resolution, firmware requirements, or any other capability in the question-to-source mapping table, walk each call site with these questions:
+
+1. **Is the right parser being called at all?** The answer to "what subdirectory does RetroArch use for this core's saves?" is always the RetroArch `.info` `corename` field. The answer to "which core runs this ROM?" is always ES-DE. A consumer that asks ES-DE for a save-directory name, or asks RetroArch which core is active, has skipped a source boundary.
+2. **Are all inputs to the parser resolved from their own authoritative parsers?** `resolve_save_dir` takes `core_name` as an input — not because the domain function can compute it, but because the caller is responsible for asking the right parser first. A call that passes `core_name=None` with `sort_by_core=True` is a silent bug, because the domain guard drops the core subdir without error.
+3. **Does the `None` case fail loudly?** When a required parser returns `None`, the consumer must either (a) skip the operation with a warning (MigrationService's choice — one-shot flow, acceptable to halt), or (b) log a warning and fall back to a documented behavior (SaveService's choice — continuous critical path, acceptable to degrade). **Silent fallback with no diagnostic is never acceptable** — that is what produced #232.
+4. **Does the same call pattern appear elsewhere?** If you are fixing one consumer, grep the whole codebase for the same function name and audit every call site. The `_resolve_retroarch_corename` helper now exists on both `MigrationService` and `SaveService` — future save-path consumers should follow the same pattern or reuse a helper rather than inlining the two-step resolution.
+5. **Is the new consumer covered by regression tests?** Every consumer should have unit tests for: the happy path, the `None` path (parser unresolvable), and the "callback not injected at all" path. SaveService's `TestGetRomSaveInfo` class is the reference shape.
+
+### Historical examples
+
+| Issue | Parser state | Consumer state | Resolution |
+|---|---|---|---|
+| [#208](https://github.com/danielcopper/decky-romm-sync/issues/208) | `.info` parser did not exist; ES-DE label was the only core name source | `MigrationService` used the ES-DE label as the RetroArch save subdir name | Add `RetroArchCoreInfoAdapter`, resolve corename from `.info`, wire into migration |
+| [#232](https://github.com/danielcopper/decky-romm-sync/issues/232) | `.info` parser correct (from #208) | `SaveService._get_rom_save_info` still called `resolve_save_dir` with `core_name=None`, so `sort_by_core` was a silent no-op for every save flow | Thread `get_core_name` into `SaveService`, extract `_resolve_retroarch_corename` helper mirroring `MigrationService`, warn+fallback when unresolvable |
+
+Both issues are parser-side fine in the sense that the parser itself returned the right answer for the question asked. They are consumer-side bugs: the consumer either asked the wrong parser or forgot to ask the right one. The checklist above exists to catch the second shoe before it drops in production.
+
 ## Planned / future unlocks
 
 The RetroArch `.info` parser, introduced by #208, ships with only the `corename` field hooked up — the minimum needed to fix the save-sort migration bug. But `.info` files contain much more, and the parser returns the full dict internally. The following unlocks are natural follow-ups; each should land in its own issue and its own PR so we can pace them against real need rather than speculatively building ahead.
