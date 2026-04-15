@@ -198,6 +198,68 @@ Where:
 
 The backend resolves save paths by looking up the ROM's system slug in the platform config and constructing the expected `.srm` path. The file is checked for existence and its hash/mtime are read for comparison.
 
+## Save-Sort Migration: Automatic Detection and Conflict Resolution
+
+### Why detection needs to happen mid-session
+
+RetroArch save sorting is controlled by two keys in `retroarch.cfg`:
+
+- `sort_savefiles_by_content_enable` — group saves under the ROM's platform folder (e.g. `gba/`)
+- `sort_savefiles_enable` — group saves under the core's canonical name folder (e.g. `mGBA/`)
+
+When a user changes either setting — most commonly via the RetroArch Quick Menu **while a game is running** — RetroArch does not migrate existing `.srm` files. It silently begins writing future saves to the new layout. The result is a split state: older saves sit at the old path, newer in-session saves go to the new path, with no signal from RetroArch that anything changed.
+
+The plugin must detect this layout change and offer a one-click migration to consolidate files under the new path. Because the most common trigger is mid-game configuration (Quick Menu → Settings → Directory), detection cannot be deferred to plugin startup alone. It must also run at the points that bracket gameplay.
+
+### Detection trigger points
+
+All five trigger points call the `refresh_migration_state` callable and share the same idempotent backend methods. Running on every trigger is cheap: `detect_retrodeck_path_change()` and `detect_save_sort_change()` both have early-return guards that exit immediately when no config change has occurred since the last call.
+
+| When | Where (code location) | Why |
+|---|---|---|
+| Plugin load | `main.py` Phase 6 in `_main()` | Catches changes that occurred between plugin sessions |
+| QAM open | `MainPage.tsx` mount `useEffect` | User navigating via QAM sees current state when Settings is one tap away |
+| Game-detail open | `RomMGameInfoPanel.tsx` `useEffect([appId])` | Per-game navigation refreshes state when the user browses without launching |
+| Pre-game-launch | `launchInterceptor.ts` | Catches setting changes made by external tooling between sessions |
+| Post-game-exit | `sessionManager.ts` (after save-sync) | **Primary trigger for the main real-world scenario** — user changed settings via Quick Menu mid-game |
+
+### Post-game ordering: save-sync before migration refresh
+
+In `sessionManager.ts` `handleGameStop`, save-sync runs **first**, then migration refresh runs **unconditionally** (even when save-sync reported offline). This ordering is load-bearing.
+
+When the user eventually clicks the migrate button, the newest-wins conflict resolver (see below) may delete the stale file at the old save path. Before that file is removed:
+
+1. The newest in-game save at the new path should already be uploaded to RomM so the server holds an authoritative backup.
+2. If local migration fails for any reason, RomM retains the latest version as a safety net.
+
+Migration refresh runs unconditionally regardless of connectivity because `refresh_migration_state` only reads config files and local state and emits events on genuine change — it does not touch user save files. The actual migration (file moves + orphan deletion) runs only when the user explicitly clicks the migrate button in Settings. Gating detection on online status would create inconsistency with the four other trigger points that run regardless of connectivity.
+
+### Newest-wins conflict resolution
+
+Implemented in `_resolve_save_sort_conflict` in `py_modules/services/migration.py`.
+
+**The scenario**: the user enables `sort_savefiles_enable` mid-game and saves in-game. RetroArch writes fresh progress to the new layout — e.g. `saves/gba/mGBA/Mario Golf.srm`. The old file at the original layout — e.g. `saves/gba/Mario Golf.srm` — still exists with pre-change content. When migration runs, both files are present and the migration logic treats this as a conflict.
+
+**Resolution rule**: the file with the newer `mtime` wins.
+
+| Case | Condition | Action |
+|---|---|---|
+| Destination newer (typical) | In-game save wrote to the new layout during the session | Remove the orphan at the old path via `os.remove`, keep the destination, count as migrated |
+| Source newer (rare) | Source `mtime` exceeds destination; possible if the user reverted settings without playing | Atomically overwrite the destination via `os.replace`, count as migrated |
+| Tie (equal mtime) | `mtime` values identical at filesystem granularity | Bias toward destination (no-op keep) |
+
+On any `OSError` during `mtime` reads or file operations, the error is appended to the errors list and processing continues with the next item. The migration never leaves state partially inconsistent — each file is either fully resolved or skipped with an error recorded.
+
+### Why newest-wins is safe
+
+- If the user played game G during the setting change, the in-game save at the new path contains all progress up to that save point. The old file at the old path contains only pre-change progress — a strict subset. Deleting the old file loses nothing.
+- If the user did **not** play game G during the setting change, only the old file exists (no destination file, no conflict) and migration is a simple move to the new path.
+- Save-sync has already uploaded the new-path version to RomM before migration runs (see post-game ordering above). Even a catastrophic local migration failure leaves the latest version on the server.
+
+### Relationship to `retrodeck_path_migration`
+
+The RetroDECK **path** migration — `_migrate_retrodeck_files_io` in `migration.py`, triggered when the RetroDECK home directory moves between the internal SSD and an SD card — uses a different conflict-resolution approach: a user-driven bulk strategy modal (overwrite / skip / cancel). That is intentional. ROMs and BIOS files are not progress files, and `mtime`-based resolution is not semantically meaningful for them. See [[RetroDECK Path Migration]] for the user-facing side.
+
 ### Supported systems
 
 All paths below are relative to `<saves_path>` from `retrodeck.json`.
