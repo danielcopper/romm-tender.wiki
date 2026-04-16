@@ -35,7 +35,10 @@ RomM v4.7.0 adds save slots, server-side device tracking, and content hashing.
 | `/api/saves?rom_id={id}&emulator={emulator}&slot={slot}` | POST | Creates a new save entry. Slot-aware: `slot=default` causes RomM to append a timestamp to the filename (e.g. `Game.srm` becomes `Game [2026-03-24_15-18-50].srm`). Same filename + same slot = upsert. Different slot = new entry. |
 | `/api/saves/{id}` | PUT | Updates file content only. No metadata changes, no new entry created. |
 | `/api/saves/{id}/content` | GET | Binary download by save ID (new in v4.7) |
+| `/api/devices` | GET | List all registered devices for the authenticated user. Returns array of `{id, name, platform, client, client_version, last_seen, created_at, ...}`. |
 | `/api/devices` | POST | Register a device. Accepts hostname, platform, client info. Returns `device_id` (UUID). |
+| `/api/devices/{id}` | DELETE | Remove a device registration. Returns 204 No Content. PATCH (rename) is not supported (405). |
+| `/api/saves/delete` | POST | Bulk delete saves by ID. Body: `{"saves": [id1, id2, ...]}`. Returns result dict. |
 
 **New parameters on POST:**
 - `slot` — slot name (e.g. `"default"`). If omitted, save has `slot=null` (legacy behavior).
@@ -243,16 +246,23 @@ All five trigger points call the `refresh_migration_state` callable and share th
 | Pre-game-launch | `launchInterceptor.ts` | Catches setting changes made by external tooling between sessions |
 | Post-game-exit | `sessionManager.ts` (after save-sync) | **Primary trigger for the main real-world scenario** — user changed settings via Quick Menu mid-game |
 
-### Post-game ordering: save-sync before migration refresh
+### Post-game ordering and the detect-first invariant (#238)
 
-In `sessionManager.ts` `handleGameStop`, save-sync runs **first**, then migration refresh runs **unconditionally** (even when save-sync reported offline). This ordering is load-bearing.
+In `sessionManager.ts` `handleGameStop`, save-sync runs first, then migration refresh runs unconditionally. However, the ordering within `handleGameStop` is **not load-bearing** — save-sync is order-independent with respect to detect triggers because of three structural guards introduced in #238:
 
-When the user eventually clicks the migrate button, the newest-wins conflict resolver (see below) may delete the stale file at the old save path. Before that file is removed:
+**The race problem (pre-#238):** When the user changes RetroArch sort settings mid-game, `refreshMigrationState` from `RomMGameInfoPanel` remount could update state to the new layout before `postExitSync` read it. Save-sync would then look in the wrong directory, download stale server content, and the newest-wins resolver would pick the fresh-but-stale download over the real user progress.
 
-1. The newest in-game save at the new path should already be uploaded to RomM so the server holds an authoritative backup.
-2. If local migration fails for any reason, RomM retains the latest version as a safety net.
+**Three structural guards:**
 
-Migration refresh runs unconditionally regardless of connectivity because `refresh_migration_state` only reads config files and local state and emits events on genuine change — it does not touch user save files. The actual migration (file moves + orphan deletion) runs only when the user explicitly clicks the migrate button in Settings. Gating detection on online status would create inconsistency with the four other trigger points that run regardless of connectivity.
+1. **Rule 1 — Read previous layout during pending migration.** `_get_rom_save_info` reads `save_sort_settings_previous` (the layout RetroArch was writing to during the session) in preference to `save_sort_settings` (the new layout). This ensures save-sync always looks where RetroArch actually wrote.
+
+2. **Rule 2 — Upload-only mode during pending migration.** `_sync_rom_saves` skips `server_only` matches (no downloads) when a save-sort migration is pending. This prevents stale server content from being written to disk with `mtime=now`, which the mtime-naive migration resolver could then mispick.
+
+3. **Detect-first invariant.** `pre_launch_sync`, `post_exit_sync`, `sync_rom_saves`, and `sync_all_saves` all call `detect_save_sort_change` (via an injected callback from `MigrationService`) before reading state. This closes the race where `post_exit_sync` reaches the backend before any frontend detect trigger fires — ensuring `save_sort_settings_previous` is always set before save-sync reads it.
+
+Combined, these three guards close all four race sub-scenarios (mid-session change with detect winning or post_exit winning the race, and NEW-from-start with detect winning or post_exit winning).
+
+Migration refresh still runs unconditionally regardless of connectivity because `refresh_migration_state` only reads config files and local state — it does not touch user save files. The actual migration runs only when the user explicitly clicks the migrate button in Settings.
 
 ### Newest-wins conflict resolution
 
@@ -275,6 +285,8 @@ On any `OSError` during `mtime` reads or file operations, the error is appended 
 - If the user played game G during the setting change, the in-game save at the new path contains all progress up to that save point. The old file at the old path contains only pre-change progress — a strict subset. Deleting the old file loses nothing.
 - If the user did **not** play game G during the setting change, only the old file exists (no destination file, no conflict) and migration is a simple move to the new path.
 - Save-sync has already uploaded the new-path version to RomM before migration runs (see post-game ordering above). Even a catastrophic local migration failure leaves the latest version on the server.
+
+**Mtime-naive limitation:** The resolver compares pure `os.path.getmtime` timestamps. A freshly-downloaded file has `mtime=now` regardless of how old its content actually is. This is structurally prevented by #238 Rule 2 (upload-only mode during pending migration prevents downloads that would create stale files with misleading mtimes). If Rule 2 is ever removed, the resolver would need to be made hash-aware.
 
 ### Relationship to `retrodeck_path_migration`
 
@@ -301,6 +313,58 @@ All paths below are relative to `<saves_path>` from `retrodeck.json`.
 | Neo Geo Pocket | `saves/ngp/game.srm` | `.srm` |
 | WonderSwan | `saves/wonderswan/game.srm` | `.srm` |
 | Atari Lynx | `saves/atarilynx/game.srm` | `.srm` |
+
+## Slot Deletion
+
+Users can delete save slots from the game detail SAVES tab. Deletion removes the slot from local state and bulk-deletes all server saves in the slot.
+
+### How it works
+
+1. **Get delete info**: `get_slot_delete_info(rom_id, slot)` returns metadata for the confirmation modal — server save count, tracked file count, slot source (server/local), and whether the slot is active.
+2. **Confirmation modal**: Always shown (both local-only and server-backed slots). Shows exact save count and whether saves will be deleted from the server.
+3. **Perform deletion**: `delete_slot(rom_id, slot)` bulk-deletes server saves via `POST /api/saves/delete`, removes the slot from the `slots` dict, and cleans up `files` entries whose `tracked_save_id` matches a deleted save.
+
+### Safety invariants
+
+- **Active slot cannot be deleted.** The user must switch to a different slot first. This implicitly prevents deleting the last remaining slot — the last slot is always active (there's nothing to switch to), so it can never be deleted.
+- **Server errors leave state intact.** If `delete_server_saves` fails (network error, v4.6), the slot is NOT removed from local state. The user can retry.
+- **Local-only slots** (`source: "local"`) skip server calls entirely — always deletable regardless of server version.
+
+### Frontend
+
+The delete button appears in inactive slot bodies alongside "Activate Slot". It is hidden on the active slot and gated by `capabilities.slot_deletion` for server-backed slots (v4.7+ only). Gamepad navigation between the buttons uses `Focusable` with `flow-children="right"` for proper DPad left/right traversal.
+
+## Server Capabilities
+
+The plugin gates v4.7+ features behind a capabilities system so the frontend can conditionally render UI elements based on the connected RomM server version.
+
+### Architecture
+
+The capability flags are built in `main.py` (the composition root), not in any service — this is an orchestration concern, not business logic:
+
+```python
+async def get_server_capabilities(self):
+    v47 = self._save_sync_service.supports_version_history()
+    return {
+        "device_sync": v47,
+        "version_history": v47,
+        "slot_deletion": v47,
+        "device_management": v47,
+    }
+```
+
+All four flags gate on v4.7+ today. Each flag is individually extensible — when a future feature requires a different minimum version, its flag can diverge without affecting others.
+
+### Frontend flow
+
+1. `RomMGameInfoPanel` fetches `getServerCapabilities()` on mount
+2. Capabilities are passed to `SavesTab` as a prop
+3. Each feature checks its capability flag before rendering (e.g., `capabilities.version_history` for the version history panel, `capabilities.slot_deletion` for the delete button on server-backed slots)
+4. Default is all-false when the fetch fails (safe degradation)
+
+### Deprecation
+
+The older `savesSupportsVersionHistory()` callable is deprecated in favor of capabilities but kept for backward compatibility.
 
 ## Three-Way Conflict Detection
 
@@ -648,10 +712,10 @@ RomM currently supports `last_played` timestamps but does not have a dedicated p
 
 RetroArch save states (`<states_path>/{system}/`, where `<states_path>` comes from `retrodeck.json` → `paths.states_path`) are not synced. Only SRAM saves (`.srm`) are handled. Save states are large, emulator-version-specific, and not portable between different RetroArch core versions.
 
-### Save slot migration not yet implemented
+### Save slot migration between slots not yet implemented
 
-Moving saves between slots (delete old + create new) requires explicit user action. Currently the user can only choose which slot to track, not migrate saves between them.
+Moving saves between slots (copy from slot A to slot B) is not supported. Users can delete slots (which removes all saves in the slot from the server) and create new ones, but there is no "move saves from slot X to slot Y" operation.
 
-### Manual save version selection not implemented
+### Cross-device save browsing limited
 
-If a slot has multiple stacked versions (from POST operations), the plugin always syncs with the newest. Selecting a specific older version is not supported.
+While `device_syncs` per save shows which devices have synced, the plugin cannot filter or browse saves by a specific other device. This is an API limitation — `GET /api/saves?device_id=X` only populates `device_syncs` for device X, not for arbitrary devices.
