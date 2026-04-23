@@ -23,8 +23,7 @@ bootstrap.py (composition root)
 │   RommHttpAdapter    — HTTP client for RomM API         │
 │   PersistenceAdapter — JSON state/settings I/O          │
 │   SteamConfigAdapter — Steam VDF, grid dir, Steam Input │
-│   SaveApi v46/v47    — versioned save endpoints         │
-│   VersionRouter      — proxy selecting v46 or v47       │
+│   RommApi            — save/device API (v4.7+)          │
 └────────────────────────┬────────────────────────────────┘
                          │ injected into
 ┌────────────────────────▼────────────────────────────────┐
@@ -40,9 +39,8 @@ bootstrap.py (composition root)
                          │ depend on
 ┌────────────────────────▼────────────────────────────────┐
 │ Protocols (services/protocols.py)                       │
-│   RommApiProtocol      — HTTP request, download, upload │
+│   RommApiProtocol      — RomM REST API (saves, ROMs, etc)│
 │   SteamConfigAdapter   — VDF ops, grid dir, app IDs     │
-│   SaveApiProtocol      — list/download/upload saves     │
 │   BiosChecker          — BIOS file presence checks      │
 │   AchievementsReader   — RA progress queries            │
 │   ArtworkManager       — cover art staging/cleanup      │
@@ -92,9 +90,7 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `retroarch_core_info.py`  | ~100  | `RetroArchCoreInfoAdapter` — reads RetroArch core `.info` files (`corename`, metadata) |
 | `retrodeck_paths.py`      | ~70   | `RetroDeckPathsAdapter` — reads `retrodeck.json` for ROMs, saves, BIOS, home directory paths |
 | `retroarch_config.py`     | ~40   | `RetroArchConfigAdapter` — reads `retroarch.cfg` for save-sort settings (room to grow) |
-| `romm/save_api/v46.py`    | ~80   | SaveApiV46 — RomM 4.6.1 save API adapter            |
-| `romm/version_router.py`  | ~75   | Proxy selecting v46/v47 SaveApi by server version   |
-| `romm/save_api/v47.py`    | ~40   | SaveApiV47 — RomM 4.7.0 save API adapter            |
+| `romm/romm_api.py`        | ~120  | RommApi — save/device API adapter (v4.7+)            |
 
 #### PersistenceAdapter notes
 
@@ -133,7 +129,7 @@ Total: ~7700 lines across services, adapters, utilities, bootstrap, and main.py.
 
 The composition root has two functions:
 
-1. **`bootstrap()`** — creates adapter instances (PersistenceAdapter, RommHttpAdapter, SteamConfigAdapter, VersionRouter). Called early in `Plugin._main()` before state is loaded.
+1. **`bootstrap()`** — creates adapter instances (PersistenceAdapter, RommHttpAdapter, SteamConfigAdapter, RommApi). Called early in `Plugin._main()` before state is loaded.
 
 2. **`wire_services()`** — creates all 13 service instances, injecting adapters and live state references. Called after state dicts are populated so services get fully-initialized references.
 
@@ -144,9 +140,8 @@ This two-phase approach exists because services need references to state dicts t
 Services never import concrete adapter implementations. Instead, they depend on Protocol interfaces defined in `services/protocols.py`. Protocols are grouped by concern:
 
 **Adapter protocols** (implemented by adapters):
-- **`RommApiProtocol`** — defines `request()`, `download()`, `json_request()`, `upload_multipart()`, etc.
+- **`RommApiProtocol`** — defines all RomM REST operations: saves, ROMs, platforms, firmware, devices, notes.
 - **`SteamConfigAdapter`** — defines `grid_dir()`, `read_shortcuts()`, `write_shortcuts()`, `set_steam_input_config()`.
-- **`SaveApiProtocol`** — defines `list_saves()`, `download_save()`, `upload_save()`, `delete_save()`.
 
 **Cross-service protocols** (services injected into other services):
 - **`BiosChecker`** — BIOS file presence checks (FirmwareService → LibraryService).
@@ -164,7 +159,7 @@ Services never import concrete adapter implementations. Instead, they depend on 
 - **`SavesPathProvider`** — save file path resolution.
 - **`SyncStateRef`** — sync lifecycle state reference (get/set SyncState enum value).
 
-The `VersionRouter` implements `SaveApiProtocol` and delegates to either `SaveApiV46` or `SaveApiV47` based on the detected RomM server version.
+`RommApi` implements `RommApiProtocol` directly, targeting RomM 4.7+ endpoints.
 
 ## Boundary Enforcement
 
@@ -214,8 +209,8 @@ All internal methods use `_` prefix. Public callables (exposed to frontend via `
 | Service                    | Depends on (injected)                                    |
 | -------------------------- | -------------------------------------------------------- |
 | **LibraryService**         | RommApiProtocol, SteamConfigAdapter, ArtworkManager, MetadataExtractor |
-| **SaveService**            | SaveApiProtocol, RetryStrategy                           |
-| **PlaytimeService**        | SaveApiProtocol, RetryStrategy                           |
+| **SaveService**            | RommApiProtocol, RetryStrategy                           |
+| **PlaytimeService**        | RommApiProtocol, RetryStrategy                           |
 | **DownloadService**        | RommApiProtocol                                          |
 | **FirmwareService**        | RommApiProtocol                                          |
 | **SteamGridService**       | RommApiProtocol, SteamConfigAdapter                      |

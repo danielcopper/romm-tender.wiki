@@ -44,3 +44,4 @@ RetroAchievements integration with progress, caching, RA username auto-fetch. Ta
 **Post-Migration** (PR #105) — Naming consistency, SonarCloud CI with coverage, 55 findings fixed.
 **Architecture Review** (PR #107) — Cosmic Python audit, Protocols consolidated, es_de_config split into CoreResolver + GamelistXmlEditor, MigrationService extracted, WiiU launch fix, scroll fix.
 **Code Quality** (PR #108) — External review fixes, encapsulation, SaveApiProtocol sync, WiringConfig dataclass, pre-commit hook.
+**Drop v4.6 Support** (#244) — Consolidated `RommApiV46` + `RommApiV47` + `ApiRouter`/`VersionRouter` into single `RommApi` adapter. Removed version routing and capabilities system. Hard minimum version gate at RomM 4.8.1 (the version this iteration was tested against). Added polished version error page replacement for both QAM and game detail.

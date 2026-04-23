@@ -175,9 +175,7 @@ If you previously played with "Sort by Core Name" enabled, your existing `.srm` 
 
 ## RomM Version Compatibility
 
-Save sync has been tested and verified on **RomM 4.6.1**. It should work with any RomM version that supports the `/api/saves` endpoints (4.x+).
-
-RomM 4.7.0 (currently in alpha) adds server-side conflict detection and device registration. When you upgrade your RomM server to 4.7+, the plugin will be able to take advantage of these improvements in a future update.
+The plugin requires **RomM >= 4.8.1**. Servers below 4.8.1 are rejected at connection time with a full error page in both the QAM panel and the game detail view. The plugin uses v4.7+ features including server-side device tracking, content hashing, save slots, and `device_syncs` for conflict detection. The 4.8.1 minimum is set because that is the version the plugin has been tested against.
 
 For technical details on how save sync works internally (three-way conflict detection, state schema, session detection), see the [[Save File Sync Architecture]] technical reference.
 

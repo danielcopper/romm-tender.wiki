@@ -117,10 +117,7 @@ py_modules/
     steam_config.py                  # SteamConfigAdapter — VDF, grid dir, Steam Input
     romm/
       http.py                        # RommHttpAdapter — HTTP client
-      version_router.py              # VersionRouter — SaveApi version proxy (v46/v47)
-      save_api/
-        v46.py                       # SaveApiV46 — RomM 4.6.1 save adapter
-        v47.py                       # SaveApiV47 — RomM 4.7.0 save adapter
+      romm_api.py                    # RommApi — save/device API adapter (v4.7+)
   domain/                            # Domain logic (ES-DE config, RetroDECK paths)
     es_de_config.py                  # CoreResolver + GamelistXmlEditor
     retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)

@@ -6,27 +6,9 @@ decky-romm-sync provides bidirectional save file synchronization between RetroDE
 
 The initial implementation covers **RetroArch per-game `.srm` saves only**. This includes all systems that use RetroArch cores via RetroDECK (NES, SNES, GB, GBC, GBA, Genesis, N64, PSX via RetroArch cores, Saturn, Dreamcast, PC Engine, and more). Standalone emulator saves (PCSX2, DuckStation, Dolphin, PPSSPP, melonDS, etc.) are deferred to Phase 7.
 
-## RomM Save API (v4.6.1)
+## RomM Save API
 
-Verified against RomM v4.6.1.
-
-| Endpoint | Method | Notes |
-|---|---|---|
-| `/api/saves?rom_id={id}` | GET | Returns **plain array** (not paginated envelope). Each item has: id, rom_id, file_name, file_size_bytes, download_path, created_at, updated_at, emulator, etc. |
-| `/api/saves/{id}` | GET | Returns single save metadata JSON (no binary content) |
-| `/api/saves?rom_id={id}&emulator={emulator}` | POST | Upload via multipart `saveFile` field. **Upserts** by filename — same file_name + rom_id + user_id updates in place (ID preserved). |
-| `/api/saves/{id}` | PUT | Update existing save file + metadata |
-| `{download_path}` | GET | Binary download using URL from save metadata. Must URL-encode spaces (`%20`) and parentheses (`%28`/`%29`). |
-
-**Not available in 4.6.1:**
-- `GET /api/saves/{id}/content` — returns 404; use `download_path` from save metadata instead
-- `content_hash` field — not in SaveSchema; use hybrid timestamp + download-and-hash detection
-- Server-side conflict detection (no HTTP 409 responses)
-- `device_id` param — accepted but ignored on POST /api/saves
-
-## RomM Save API (v4.7.0)
-
-RomM v4.7.0 adds save slots, server-side device tracking, and content hashing.
+Requires RomM >= 4.8.1. The plugin rejects servers below 4.8.1 with `error_code: "version_error"`.
 
 | Endpoint | Method | Notes |
 |---|---|---|
@@ -88,26 +70,12 @@ RomM v4.7 introduces **save slots** — named containers for save files. This en
 
 Each machine running the plugin registers as a device with the RomM server. This allows RomM to track which device uploaded each save.
 
-### RomM v4.6.1
-
-1. On first use, the plugin generates a UUID v4 and stores it as `device_id` in `save_sync_state.json`
-2. The `device_id` persists across plugin restarts and is reused for all save operations
-3. The `device_id` is stored in local state and playtime note content for future 4.7.x compatibility
-
-In RomM 4.6.1, `device_id` is **not** sent in API calls (the param is accepted but ignored). Device tracking is entirely client-side.
-
-### RomM v4.7.0+
-
 1. On first use with save sync enabled, the plugin calls `POST /api/devices` with hostname, platform, client info
 2. Server returns a `device_id` (UUID) stored as `server_device_id` in state
 3. This ID is passed to `list_saves` (populates `device_syncs` per save) and `upload_save` / `download_save_content` (tracks sync status)
 4. `device_syncs` array on each save shows per-device sync status: `device_id`, `device_name`, `is_current`, `last_synced_at`
 5. `is_current = false` means another device uploaded since our last sync
 6. Server returns HTTP 409 on POST when device has stale sync record (additional safety net)
-
-### Upgrade path
-
-If the plugin was previously on v4.6 (local-only UUID), it detects v4.7 on next startup and registers with the server automatically. The `ensure_device_registered` callable does a heartbeat first to detect the server version.
 
 ### RomM account requirement
 
@@ -127,23 +95,31 @@ For future standalone emulator support (Phase 9): just the emulator name, e.g. `
 
 ## Save Matching Logic
 
-When syncing, local files must be matched to server saves. RomM's slot system adds timestamps to filenames, so simple filename matching no longer works.
+When syncing, local files must be matched to server saves. RomM's slot system adds timestamps to filenames, so simple filename matching no longer works reliably.
 
 ### Matching priority (per local file)
 
-1. **`tracked_save_id` from state** — exact server ID lookup (most reliable)
-2. **Filename match** — server has identical filename (legacy/no-slot saves)
-3. **Slot fallback** — no match found, pick newest server save in active slot (recovery after state reset)
+1. **`tracked_save_id` from state** — exact server ID lookup (most reliable).
+2. **Slot fallback** — no tracked match, pick the newest server save in the active slot. Used for first-setup and recovery after state reset.
+
+Legacy Priority 2 (filename match on timestamp-suffixed server filenames) was removed — server saves use timestamp-tagged filenames (`game [ts].srm`) that never match the local ROM-derived filename (`game.srm`).
+
+### Post-match filtering
+
+Two post-match passes adjust the matcher's output before the sync loop consumes it:
+
+- **Device-syncs recovery**: when Priority 2 picked a save but our device previously tracked a different save in the same slot (visible via `device_syncs[is_current=True]` for our `device_id`), the match is replaced with our prior save. This restores the tracked link even if state was cleared.
+- **Strategy A demotion** (see [Newer-in-Slot Conflict Resolution](#newer-in-slot-conflict-resolution-block-3) below): if the slot_fallback match is foreign (no `device_syncs` entry with `is_current=True` for our device), the match is demoted to `server_save=None` and the foreign save is pushed into `newer_saves_in_slot`. This prevents foreign saves from being auto-adopted as tracked.
 
 ### Server-only saves (no local match)
 
-- Grouped by base name (`file_name_no_tags`), only newest per group is shown/downloaded
-- Older versions in the same slot as an already-matched save are skipped
-- Downloaded with the correct local filename (`rom_name.srm`), not the server's timestamp filename
+- Grouped by base name (`file_name_no_tags`), only newest per group is shown/downloaded.
+- Older versions in the same slot as an already-matched save are skipped.
+- Downloaded with the correct local filename (`rom_name.srm`), not the server's timestamp filename.
 
 ### Implementation
 
-This logic lives in `domain/save_sync.py:match_local_to_server_saves()` — a pure function with no I/O, used by both `_sync_rom_saves` and `_get_save_status_io`.
+This logic lives in `domain/save_sync.py:match_local_to_server_saves()` — a pure function with no I/O, used by both `_sync_rom_saves` and `_get_save_status_io`. Post-match filtering (device-syncs recovery, Strategy A demotion) lives in `services/saves.py:_sync_rom_saves()` because it depends on our `device_id` and state.
 
 ## Slot Setup Wizard
 
@@ -327,44 +303,16 @@ Users can delete save slots from the game detail SAVES tab. Deletion removes the
 ### Safety invariants
 
 - **Active slot cannot be deleted.** The user must switch to a different slot first. This implicitly prevents deleting the last remaining slot — the last slot is always active (there's nothing to switch to), so it can never be deleted.
-- **Server errors leave state intact.** If `delete_server_saves` fails (network error, v4.6), the slot is NOT removed from local state. The user can retry.
-- **Local-only slots** (`source: "local"`) skip server calls entirely — always deletable regardless of server version.
+- **Server errors leave state intact.** If `delete_server_saves` fails (network error), the slot is NOT removed from local state. The user can retry.
+- **Local-only slots** (`source: "local"`) skip server calls entirely — always deletable.
 
 ### Frontend
 
-The delete button appears in inactive slot bodies alongside "Activate Slot". It is hidden on the active slot and gated by `capabilities.slot_deletion` for server-backed slots (v4.7+ only). Gamepad navigation between the buttons uses `Focusable` with `flow-children="right"` for proper DPad left/right traversal.
+The delete button appears in inactive slot bodies alongside "Activate Slot". It is hidden on the active slot. Gamepad navigation between the buttons uses `Focusable` with `flow-children="right"` for proper DPad left/right traversal.
 
 ## Server Capabilities
 
-The plugin gates v4.7+ features behind a capabilities system so the frontend can conditionally render UI elements based on the connected RomM server version.
-
-### Architecture
-
-The capability flags are built in `main.py` (the composition root), not in any service — this is an orchestration concern, not business logic:
-
-```python
-async def get_server_capabilities(self):
-    v47 = self._save_sync_service.supports_version_history()
-    return {
-        "device_sync": v47,
-        "version_history": v47,
-        "slot_deletion": v47,
-        "device_management": v47,
-    }
-```
-
-All four flags gate on v4.7+ today. Each flag is individually extensible — when a future feature requires a different minimum version, its flag can diverge without affecting others.
-
-### Frontend flow
-
-1. `RomMGameInfoPanel` fetches `getServerCapabilities()` on mount
-2. Capabilities are passed to `SavesTab` as a prop
-3. Each feature checks its capability flag before rendering (e.g., `capabilities.version_history` for the version history panel, `capabilities.slot_deletion` for the delete button on server-backed slots)
-4. Default is all-false when the fetch fails (safe degradation)
-
-### Deprecation
-
-The older `savesSupportsVersionHistory()` callable is deprecated in favor of capabilities but kept for backward compatibility.
+The capabilities system (`get_server_capabilities` callable) has been removed. Since the plugin now requires RomM >= 4.8.1, all features (device sync, version history, slot deletion, device management) are unconditionally available. The frontend no longer fetches or checks capability flags.
 
 ## Three-Way Conflict Detection
 
@@ -374,17 +322,11 @@ Save sync uses a three-way comparison model rather than simple two-way timestamp
 
 1. **Local file** — the current `.srm` file on disk. Identified by MD5 hash and filesystem mtime.
 2. **Last-sync snapshot** — the MD5 hash of the file at the time of the last successful sync. Stored in `save_sync_state.json` as `last_sync_hash` (per-file, under `saves.<rom_id>.files.<filename>`).
-3. **Server save** — the version stored on the RomM server. RomM 4.6.1 has no `content_hash` field, so the plugin uses a hybrid approach: **fast path** compares `updated_at` + `file_size_bytes` against stored values (both unchanged → no server change); **slow path** (when timestamps differ) downloads the server save to a temp file, computes its MD5 hash, and compares against the snapshot.
+3. **Server save** — the version stored on the RomM server. The plugin uses `device_syncs` and `is_current` for fast server-change detection:
+   - `is_current = true` — server unchanged since our last sync — no server change
+   - `is_current = false` — another device uploaded since our last sync — server changed
 
-### RomM v4.7 enhancement
-
-When `device_syncs` are available, the plugin uses `is_current` for faster server-change detection:
-- `is_current = true` — server unchanged since our last sync — no server change
-- `is_current = false` — another device uploaded since our last sync — server changed
-
-Falls back to v4.6 three-way comparison when `device_syncs` are not available.
-
-The action determination logic (`domain/save_sync.py:determine_sync_action()`) checks v4.7 device sync info first, then falls back to v4.6 fast-path, then assumes server changed as a safe default.
+The action determination logic (`domain/save_sync.py:determine_sync_action()`) checks `device_syncs` `is_current` first, then falls back to `content_hash` comparison, then assumes server changed as a safe default.
 
 ### Why three-way is better than two-way
 
@@ -427,6 +369,64 @@ Server saves always win. The local file is overwritten with the server version. 
 ### ask_me (default)
 
 The conflict is queued as a `PendingConflict` entry in `save_sync_state.json`. The Save Sync settings page in the QAM shows all pending conflicts with "Keep Local" and "Keep Server" buttons. The game can still be launched while conflicts are pending — the existing local save is used.
+
+## Newer-in-Slot Conflict Resolution (Block 3)
+
+When an unexpected server save appears in the active slot — typically uploaded by another device or a different sync client (Argosy, RomM web UI) — the plugin surfaces it to the user as a modal before launch instead of silently overwriting, adopting, or ignoring.
+
+### Core invariant: no assumptions, user decides
+
+A foreign save — any server save where `is_current=False` for our `device_id` — is never auto-adopted as tracked. If the match phase (slot_fallback, blind-newest) picks a foreign save, a **Strategy A demotion** runs afterwards in `_sync_rom_saves`: the match is replaced with `server_save=None`, and the foreign save is pushed into `newer_saves_in_slot` so the modal fires. The downstream sync flow treats the local file as unmatched — POST-ing on next upload rather than PUT-ing on a foreign id.
+
+This prevents two classes of bugs:
+
+- **S4b** — first setup with foreign-only server: `keep_current` would have PUT on a foreign id instead of POST-ing a new save.
+- **S9b** — tracked save deleted server-side while a foreign save with our filename appears: the matcher would have adopted the foreign save via slot_fallback and downloaded it, overwriting our local progress.
+
+Device-recovery (which replaces a slot_fallback match with our own `is_current=True` save) is still consulted and takes precedence over Strategy A — own saves are never demoted.
+
+### dismissed_saves_state lifecycle
+
+`dismissed_saves_state: dict[str, str]` in each file-state records `{save_id_str: updated_at_str}` for every save the user has explicitly dismissed (clicked Keep current, or picked another save via Use this).
+
+- **Surface rule**: server save X surfaces in the modal iff `X.id != tracked_save_id` AND (`X.id NOT in dismissed_saves_state` OR `X.updated_at > dismissed_saves_state[X.id]`).
+- **Write timing**: dismiss entries are only (re)written inside `resolve_newer_in_slot`, never during background sync. A save that was dismissed and later PUT-updated on the server will resurface automatically when `updated_at` advances past the dismissed value.
+- **Prune**: `_check_newer_in_slot` removes dismiss entries whose id no longer exists in `server_saves`. This runs during both full sync and the background status poll.
+- **Keys are str**: JSON does not round-trip int keys — all writes cast `str(id)` for consistency.
+
+### First-setup hash compare
+
+When a local file exists but has no `last_sync_hash` (never synced from our device), the service tries to identify whether our local content already matches any server save. This runs in `_find_local_hash_match` before the `newer_in_slot` conflict is emitted:
+
+1. Compute the local file's size and MD5.
+2. Iterate `server_saves`; skip entries whose `file_size_bytes` differs (size prefilter — no download needed).
+3. For each size-match, download the save content to a tempfile, MD5 it, compare.
+4. On first content match, return `(local_hash, save_id)`. On no match, return `(local_hash, None)`.
+
+The matched id is sent back with the `newer_in_slot` conflict as `local_match_save_id`. The modal shows a "matches your local save ✓" indicator on that entry. `keep_current` with a matching id adopts the save's metadata without uploading — the only auto-adopt path, justified by a deterministic content hash check.
+
+### resolve_newer_in_slot — three resolutions
+
+The async callable takes `(rom_id, filename, resolution, newer_save_id)`.
+
+- **`use_newer`** (`newer_save_id` > 0): download the picked save. Dismiss all other visible foreigns and the previously tracked save (if still on server). Remove the picked id from dismissed. Atomic: the download runs first, state is only written on success.
+- **`keep_current`** (`newer_save_id` = hash-match id or 0): if `newer_save_id` > 0 and the save exists on the server → adopt its metadata (no upload). Otherwise POST (first setup) or PUT (ongoing sync). All visible foreigns land in dismissed. Atomic: upload runs first, dismiss list is only persisted on success.
+- **`cancel`**: no state change. No lock acquired.
+
+A stale `newer_save_id` (concurrent server-side delete between conflict detection and resolve) falls through to the POST/PUT path instead of silent no-op.
+
+### Concurrency: per-rom asyncio.Lock
+
+`self._rom_sync_locks: dict[int, asyncio.Lock]` serializes any combination of `pre_launch_sync`, `post_exit_sync`, `sync_rom_saves` (manual), `sync_all_saves`, and `resolve_newer_in_slot` for the same rom_id. Without the lock, a realistic race was: user clicks Keep current → POST runs via executor → in parallel, `post_exit_sync` (for a game that just exited) mutates the same state → last-writer-wins on JSON persist.
+
+Different rom_ids have independent locks, so cross-game concurrency (e.g. Sync All Saves + a resolve on one specific rom) is unaffected.
+
+### Recovery scenarios
+
+- **S8 — local file deleted, state intact**: matcher's Priority 1 still resolves `tracked_save_id`; `_process_single_file_sync` downloads the tracked save and re-creates the local file.
+- **S9 — server tracked deleted, no other saves**: Priority 1 fails (tracked not in `server_by_id`), slot_fallback finds nothing; matcher returns `server_save=None`, local file is treated as local-only → POST.
+- **S9b — server tracked deleted + foreign save with our filename**: slot_fallback picks the foreign save as match, Strategy A demotes it, and the recovery upload path (below) re-uploads local before the modal is emitted.
+  - **Recovery upload path**: inside the main sync loop, if `newer_in_slot` fires for a match where `server_save=None` and `last_sync_hash` is set, the local file is POST-ed immediately. This preserves our progress even though the modal still asks the user what to do with the foreign save.
 
 ## Sync Flows
 
@@ -566,7 +566,7 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 | `version` | integer | State schema version (currently 1) |
 | `device_id` | string (UUID v4) | Unique identifier for this machine, generated on first use |
 | `device_name` | string / null | Human-readable device name (reserved for future use) |
-| `server_device_id` | string / null | RomM server device UUID (v4.7+). Null on v4.6. |
+| `server_device_id` | string / null | RomM server device UUID. Null until first device registration. |
 | `saves` | object | Per-ROM sync metadata, keyed by `rom_id` (string) |
 | `saves.<id>.emulator` | string | Emulator tag used for uploads (e.g. `"retroarch-mgba"`). See "Emulator Tags" section. |
 | `saves.<id>.system` | string | RetroDECK system slug (e.g. `"gba"`, `"snes"`) |
@@ -629,11 +629,13 @@ To exclude sleep time from playtime tracking:
 
 ## RomM Notes API Bug and Workaround
 
+> **Historical context:** This bug affects RomM 4.6.1. RomM 4.7.0+ fixes the underlying issue. The workaround is retained because the `all_user_notes` approach remains the plugin's primary read path regardless.
+
 ### The bug
 
 `GET /api/roms/{id}/notes` returns HTTP 500 Internal Server Error in RomM 4.6.1 whenever any note exists for a ROM. POST (create), PUT (update), and DELETE all work correctly — only the GET list endpoint is broken.
 
-This bug is in the `get_rom_notes()` handler in RomM's `backend/endpoints/rom.py`. The function calls `db_rom_handler.get_rom_notes()` which uses `json_array_contains_value()` for tag filtering — this utility appears to fail depending on the database driver or JSON column format. No open GitHub issue was found for this specific bug as of February 2026.
+This bug is in the `get_rom_notes()` handler in RomM's `backend/endpoints/rom.py`. The function calls `db_rom_handler.get_rom_notes()` which uses `json_array_contains_value()` for tag filtering — this utility appears to fail depending on the database driver or JSON column format.
 
 ### The workaround
 
@@ -659,18 +661,7 @@ The plugin stores playtime data in RomM notes (since RomM has no dedicated playt
 
 The note `id` is cached locally in `save_sync_state.json` to avoid fetching the full ROM detail on every session end. If the local state file is lost, the plugin recovers by reading `all_user_notes` from the ROM detail and finding existing notes by `title == "romm-sync:playtime"`.
 
-### Future: RomM 4.7.x
-
-RomM 4.7.0-alpha.1 (released 2026-02-12) introduces features that significantly simplify save sync. See the "RomM Save API (v4.7.0)" section above for the full endpoint reference.
-
-| Feature | 4.6.1 | 4.7.0+ |
-|---|---|---|
-| Device tracking | Client-side `device_id` in local state | Server-side `POST /api/devices` |
-| Change detection | Hybrid: timestamp + download-and-hash | `content_hash` field in SaveSchema + `is_current` from device_syncs |
-| Save download | `download_path` URL from metadata | `GET /api/saves/{id}/content` |
-| Conflict detection | Client-side three-way comparison only | Three-way + server-side `is_current` fast path, HTTP 409 safety net |
-| Save slots | Not available | Multiple save versions per ROM with named slots |
-| Emulator tags | Always `"retroarch"` | Core-specific: `"retroarch-mgba"`, `"retroarch-snes9x"`, etc. |
+### Future: RomM playtime API
 
 **Feature request #1225** (dedicated playtime API) is still open. Until it ships, playtime continues to use notes-based storage.
 
