@@ -106,7 +106,8 @@ Domain modules contain pure logic with no I/O and no Decky imports. Configuratio
 | ----------------------------- | ----- | --------------------------------------------------- |
 | `es_de_config.py`             | ~800  | CoreResolver + GamelistXmlEditor classes (grandfathered — does its own I/O; refactor tracked by [#205](https://github.com/danielcopper/decky-romm-sync/issues/205)) |
 | `bios.py`                     | ~80   | BIOS status formatting and computation              |
-| `save_conflicts.py`           | ~70   | Save file conflict detection and resolution logic   |
+| `sync_action.py`              | ~200  | `compute_sync_action` pure function — the sync decision algorithm. Returns `SyncAction` union (`Skip` / `Upload` / `Download` / `Conflict`). See [[Save File Sync Architecture]]. |
+| `save_conflicts.py`           | ~70   | Legacy conflict-mode helpers (kept for state-load compatibility; not consulted by the sync flow) |
 | `rom_files.py`                | ~60   | ROM file format logic (M3U generation, launch file detection) |
 | `shortcut_data.py`            | ~50   | Shortcut data building (registry entries, shortcut dicts) |
 | `state_migrations.py`         | ~40   | Schema migration functions for state files          |

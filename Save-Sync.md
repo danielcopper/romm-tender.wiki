@@ -8,12 +8,15 @@ The plugin uploads and downloads RetroArch save files (`.srm`) to and from your 
 
 > **Important:** Save sync (pre-launch download, post-exit upload, conflict detection) only runs when you launch games from the **game detail page** using the plugin's Play button. Launching from context menus, search results, or the recent games shelf bypasses the sync flow. Always open the game page and use the Play button to ensure your saves stay in sync.
 
-The sync uses a three-way comparison to detect changes reliably:
-- Your **local save file** on disk
-- The **last-sync snapshot** (what the file looked like at the last successful sync)
-- The **server save** on RomM
+Sync uses a **newest-wins** model with a hash-divergence guard:
 
-This avoids false conflicts — the plugin can tell if only you changed the save, only the server changed, or both changed.
+- The plugin asks the RomM server for the saves in your active slot for the game and picks the newest (highest `updated_at`).
+- If the server tracks your device as up-to-date and your local file matches the recorded baseline, there's nothing to do.
+- If another device pushed a newer save and your local file is unchanged, the new server save is downloaded silently.
+- If you played offline and your local file changed, your save is pushed back to the server.
+- A conflict modal only appears if **both sides changed** since the last sync — the plugin won't silently overwrite either version.
+
+This is the same model used by the official RomM clients (Argosy and Grout). It keeps cross-device save sync simple: one timeline per slot, newest wins.
 
 ## Important: Use Your Own RomM Account
 
@@ -39,21 +42,18 @@ Open **Save Sync** from the main QAM page to configure sync behavior.
 
 ### Auto Sync
 
-- **Sync before launch** (default: on) — downloads newer saves from the server before starting a game. If the server is unreachable, the game launches with whatever local save exists.
-- **Sync after exit** (default: on) — uploads changed saves to the server after closing a game. Shows a toast notification on success.
+- **Sync before launch** (default: on) — runs sync from the game detail page when you tap Play. If the server is unreachable, the game launches with whatever local save exists.
+- **Sync after exit** (default: on) — runs sync after closing a game. Shows a toast notification on success.
 
-### Conflict Resolution Mode
+### When saves conflict
 
-When both your local save and the server save have changed since the last sync (a "true conflict"), the plugin needs to decide which version to keep. Choose a mode from the dropdown:
+The plugin uses a single, automatic resolution policy. There's no longer a mode dropdown to configure:
 
-| Mode | Behavior |
-| --- | --- |
-| **Ask Me** (default) | Conflicts are queued for manual resolution. You choose "Keep Local" or "Keep Server" for each conflict. |
-| **Newest Wins** | Compares timestamps — the more recently modified save wins. Good for most users. |
-| **Always Upload** | Your local save always wins. Use this if one device is your "primary" and others should follow it. |
-| **Always Download** | The server save always wins. Use this if you want the server to be the source of truth. |
+- **Newest server save in your slot wins** by default. If your local save hasn't changed since the last successful sync, the server version is downloaded silently.
+- **Your local edits push automatically** when the server still considers your device up-to-date — for example, you played offline and no other device synced in the meantime.
+- **A conflict modal appears only when both sides changed** since the last sync. You pick which version to keep.
 
-> **First sync note:** When a save file has never been synced before and both a local save and a server save exist, the plugin always asks you to choose — regardless of your conflict mode setting. This prevents accidentally overwriting saves on your first sync.
+> **Note:** The "When saves conflict" dropdown still appears in the settings UI for compatibility with older versions, but the selected mode no longer affects sync behaviour. It will be removed in a future release.
 
 Tap **Sync All Saves Now** to sync saves for all installed ROMs at once. This is useful for:
 - Bulk backup before uninstalling ROMs
@@ -62,18 +62,20 @@ Tap **Sync All Saves Now** to sync saves for all installed ROMs at once. This is
 
 ## Resolving Conflicts
 
-When using "Ask Me" mode, unresolved conflicts appear at the bottom of the Save Sync settings page.
+When both your local save and the server save have changed since the last sync, a modal appears with both versions.
 
-[Screenshot: Conflicts section showing pending conflicts with Keep Local and Keep Server buttons]
+[Screenshot: Sync conflict modal with local and server save details and three buttons]
 
-Each conflict shows:
-- The save filename
-- The ROM it belongs to
-- When the conflict was detected
+Each side shows:
+- File size
+- Modified / uploaded timestamp
 
-Tap **Keep Local** to upload your local save (overwriting the server version) or **Keep Server** to download the server save (overwriting your local file).
+Three actions:
+- **Keep Local** — uploads your local save to the server, overwriting the server version.
+- **Use Server** — downloads the server save and overwrites your local file.
+- **Cancel** — dismisses the modal without changing anything. The conflict will reappear on the next sync as long as both sides still differ. If another device pushes an update in the meantime, the situation may resolve automatically (your unchanged local file gets the new version) and the modal won't reappear.
 
-Games with pending conflicts can still be launched — they use the existing local save. In "Ask Me" mode, the game detail page shows a "Resolve Conflict" indicator instead of the normal play button until conflicts are resolved.
+The modal blocks the action that triggered it (Play, post-exit sync) until you choose. There is no longer a separate "pending conflicts" list on the settings page — conflicts are always resolved at the moment of the sync that detected them.
 
 ## Core Switch Warning
 
@@ -106,24 +108,12 @@ Most cores for the same system produce compatible `.srm` saves because the save 
 
 <!-- TODO: Expand this section with more tested core combinations as user reports come in -->
 
-## Failed Syncs
-
-If a sync operation fails (server unreachable, network error, etc.), it appears in the **Failed Syncs** section of the Save Sync settings page. You can:
-
-- Tap **Retry Now** next to individual failed operations
-- Tap **Clear All Failed** to dismiss them
-- Failed operations are also automatically retried on the next successful server contact
-
-[Screenshot: Failed Syncs section with retry buttons]
-
-On the game detail page, a red indicator appears if a save sync failed for that specific game, with a **Retry** button.
-
 ## Offline Behavior
 
 If the RomM server is unreachable when a sync is attempted:
-- **Before launch**: the game starts normally with your local save (a toast notification informs you)
-- **After exit**: the changed save is queued locally and uploaded automatically when the server is next reachable
-- No save data is ever lost due to a failed sync
+- **Before launch**: the game starts normally with your local save (a toast notification informs you).
+- **After exit**: the upload is skipped. Your local save is untouched, and the next sync attempt produces the same outcome — typically pushing your changes once the server is reachable again.
+- No save data is ever lost due to a failed sync.
 
 ## Playtime Tracking
 
