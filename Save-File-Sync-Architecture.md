@@ -408,6 +408,22 @@ Earlier drafts persisted a `deferred` field in per-file state to suppress the mo
 
 The realistic race the lock prevents: user clicks Keep Local → executor runs PUT + state mutation → in parallel, `post_exit_sync` for a game that just stopped runs and mutates the same per-file state → last-writer-wins on `save_sync_state.json` persist, dropping one set of fields. The lock makes the resolve-and-persist sequence atomic relative to background syncs.
 
+## Local Save File Naming
+
+Every download path — pre-launch / post-exit / manual sync, conflict-resolve "Use Server", rollback, slot switch — writes content to a path of the form:
+
+```
+<saves_dir>/<rom_basename>.<server_save.file_extension>
+```
+
+Where `<rom_basename>` is the ROM file's name without extension (e.g. `Mario Golf - Advance Tour (USA)` from `Mario Golf - Advance Tour (USA).gba`) and `<server_save.file_extension>` is the `file_extension` field on the chosen RomM save (e.g. `srm`).
+
+The server's stored `file_name` (which may carry a timestamp tag like `[2026-03-24_15-18-50]` or come from a different client with an unrelated naming convention) is **not** used to determine the local write path. RetroArch identifies SRAM purely by `<rom_basename>.<ext>` filename match — content is opaque bytes — so writing to anything else would leave the save invisible to the emulator.
+
+This matches the convention used by the official RomM clients [Argosy](https://github.com/rommapp/argosy-launcher) and [Grout](https://github.com/rommapp/grout). The shared helper is `SaveService._local_save_target(server_save, rom_name)` in `py_modules/services/saves.py`.
+
+The version-history UI (`list_file_versions`) reflects the same principle: it shows every save in the slot except the currently-tracked one, regardless of how the server filename reads. A user can roll back to any save in the slot — even ones uploaded by another client with a different filename — and the rollback flow lands the content at the correct local path.
+
 ## Rollback Flow
 
 Users can roll a save back to an older server-side version via the version-history UI in the SAVES tab. The flow is more involved than a simple download because it must propagate cross-device — other devices that already have the latest save tracked must end up downloading the rolled-back version on their next sync.
