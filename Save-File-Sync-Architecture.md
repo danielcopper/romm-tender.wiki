@@ -447,7 +447,13 @@ The plugin depends on several RomM v4.8.1 behaviours that are not obvious from t
 
 ### `is_current` is computed, not stored
 
-RomM's `device_save_sync` table stores `last_synced_at` and `is_untracked` per device per save. The `is_current` field surfaced on each `device_syncs[]` entry of a `GET /api/saves` response is **derived at read time** as `sync.last_synced_at >= save.updated_at`. There is no column to set; you can only push the components.
+RomM's `device_save_sync` table stores `last_synced_at` and `is_untracked` per device per save. The `is_current` field surfaced on each `device_syncs[]` entry of a `GET /api/saves` response is **derived at read time** as `sync.last_synced_at > save.updated_at` (strict greater-than — equality counts as not-current). There is no column to set; you can only push the components.
+
+### `GET /api/saves` upserts `device_syncs` for the queried device
+
+Hardware-verified on RomM 4.8.1: `GET /api/saves?rom_id=X&device_id=Y` upserts a `device_save_sync` row for device Y on every save returned that did not already have one. The `optimistic` query flag does not appear to prevent the upsert. The upserted row has `last_synced_at = save.updated_at`, which under the strict-`>` formula evaluates to `is_current = false` — i.e. the row is created in a "not current yet" state.
+
+This has a concrete consequence for the sync algorithm: the "no entry for our device on the picked save" branch of `compute_sync_action` (matrix rows 6a/6b) is unreachable in real plugin operation, because `services/saves.py:_sync_rom_saves` always calls `list_saves` (which triggers the upsert) before passing the data to the algorithm. By the time the algorithm runs, our device entry exists on every server save. The branch is retained as defensive code and is exercised by unit tests in `tests/domain/test_sync_action.py`.
 
 ### PUT bumps `updated_at`, not the calling device's sync row
 
