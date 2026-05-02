@@ -410,52 +410,66 @@ The realistic race the lock prevents: user clicks Keep Local → executor runs P
 
 ## Local Save File Naming
 
-Every download path — pre-launch / post-exit / manual sync, conflict-resolve "Use Server", rollback, slot switch — writes content to a path of the form:
+Every download path — pre-launch / post-exit / manual sync, conflict-resolve "Use Server", rollback / version switch, slot switch — writes content to a path of the form:
 
 ```
 <saves_dir>/<rom_basename>.<server_save.file_extension>
 ```
 
-Where `<rom_basename>` is the ROM file's name without extension (e.g. `Mario Golf - Advance Tour (USA)` from `Mario Golf - Advance Tour (USA).gba`) and `<server_save.file_extension>` is the `file_extension` field on the chosen RomM save (e.g. `srm`).
+`<rom_basename>` is the ROM file's name without extension (e.g. `Mario Golf - Advance Tour (USA)` from `Mario Golf - Advance Tour (USA).gba`); `<server_save.file_extension>` is the `file_extension` field on the chosen RomM save (e.g. `srm`).
 
-The server's stored `file_name` (which may carry a timestamp tag like `[2026-03-24_15-18-50]` or come from a different client with an unrelated naming convention) is **not** used to determine the local write path. RetroArch identifies SRAM purely by `<rom_basename>.<ext>` filename match — content is opaque bytes — so writing to anything else would leave the save invisible to the emulator.
+This is the **only** path used for local writes. The server's stored `file_name` (which may carry a timestamp tag like `[2026-03-24_15-18-50]` or come from a different client with an unrelated naming convention) and the server's `file_name_no_tags` are **not** consulted. RetroArch identifies SRAM purely by `<rom_basename>.<ext>` filename match — content is opaque bytes — so writing to anything else would leave the save invisible to the emulator.
 
-This matches the convention used by the official RomM clients [Argosy](https://github.com/rommapp/argosy-launcher) and [Grout](https://github.com/rommapp/grout). The shared helper is `SaveService._local_save_target(server_save, rom_name)` in `py_modules/services/saves.py`.
+The shared helper is `SaveService._local_save_target(server_save, rom_name)` in `py_modules/services/saves.py`. It requires a non-None `rom_name`; there is no fallback to server-derived names. If a ROM is not installed (`_get_rom_save_info` returns `None`) the saves tab shows no entry for it and sync is a no-op for that ROM — by design, rather than guessing a path that may or may not match what RetroArch uses.
 
-The version-history UI (`list_file_versions`) reflects the same principle: it shows every save in the slot except the currently-tracked one, regardless of how the server filename reads. A user can roll back to any save in the slot — even ones uploaded by another client with a different filename — and the rollback flow lands the content at the correct local path.
+This matches the convention used by the official RomM clients [Argosy](https://github.com/rommapp/argosy-launcher) and [Grout](https://github.com/rommapp/grout).
 
-## Rollback Flow
+The version-history UI (`list_file_versions`) reflects the same principle: it returns every save in the active slot except the currently-tracked one, with no filename filter. A user can switch to any save in the slot — even ones uploaded by another client with a different name — and the destructive switch lands the content at the canonical local path.
 
-Users can roll a save back to an older server-side version via the version-history UI in the SAVES tab. The flow is more involved than a simple download because it must propagate cross-device — other devices that already have the latest save tracked must end up downloading the rolled-back version on their next sync.
+## Version Switch Flow (rollback)
 
-### Why rollback cannot be a download-only
+Users can switch the active save to a chosen older version via the Previous Versions dropdown in the SAVES tab. The flow is more involved than a simple download because it must:
 
-A pure download to local would only update *our* device. The next time another device syncs, RomM's newest-by-`updated_at` rule would still pick the original (newer) save and propagate it back to us. The rollback would silently undo itself.
+1. Capture any local changes server-side first (otherwise the destructive overwrite would lose them).
+2. Make the chosen save authoritative cross-device — other devices that already have the latest save tracked must end up downloading the chosen version on their next sync.
 
-To make the rollback authoritative cross-device, the chosen older save's `updated_at` must become NOW so it beats every other save in the slot.
+### Why a switch cannot be a download-only
 
-### The four-step flow
+A pure download to local would only update *our* device. On the next sync from any other device, RomM's newest-by-`updated_at` rule would still pick the original (newer) save and propagate it back to us. The switch would silently undo itself.
 
-`_rollback_to_version_io` in `services/saves.py`:
+To make the switch authoritative cross-device, the chosen older save's `updated_at` must become NOW so it beats every other save in the slot.
+
+### Matrix pre-flight
+
+Before the destructive switch starts, `rollback_to_version` runs a full `compute_sync_action` pre-flight on the currently-tracked save (via `_sync_rom_saves`):
+
+| Pre-flight outcome | What happens |
+|---|---|
+| `Skip(synced)` / `Skip(adopt_baseline=True)` | No I/O. Switch proceeds. |
+| `Upload(POST/PUT)` | Local changes are silently pushed to the server first. Switch proceeds. |
+| `Download(server)` | The newer server save is silently adopted. Switch then proceeds (the user's chosen target is still in the slot). |
+| `Conflict(...)` | Switch aborts with `{"status": "conflict_blocked", "conflicts": [...]}`. The frontend opens the standard `SyncConflictModal`; the user must resolve via Keep Local / Use Server before retrying the switch. |
+| Non-conflict error | Switch aborts with `{"status": "preflight_failed", "errors": [...]}`. |
+
+The pre-flight replaces the dedicated "unsynced local changes" / "tracked save missing" warnings the previous design used — those were workarounds for not running the matrix. With the matrix in front of every switch, local data is always captured (or the user is forced to resolve a real conflict) before the local file is overwritten.
+
+### The four-step destructive switch
+
+After the pre-flight clears, `_rollback_to_version_io` in `services/saves.py` runs the switch:
 
 1. **Download target**: GET the chosen older save's content and overwrite local. `_do_download_save` updates `tracked_save_id` and `last_sync_hash` to the target version, so even if step 2 fails the local view is consistent with the target.
 2. **PUT to bump `updated_at`**: re-upload local content via `_do_upload_save(server_save=target_save)`. This issues a PUT against the target save id with byte-identical content. RomM v4.8.1 fires the SQLAlchemy `onupdate=utc_now` hook on every PUT regardless of whether the content changed, so `save.updated_at` becomes NOW. The target save is now newest in the slot.
 3. **Confirm download**: `_do_upload_save` also calls `confirm_download(target_save_id, device_id)`. RomM v4.8.1's PUT does **not** auto-upsert the calling device's `device_save_sync` row, so without this call our `is_current` would evaluate `false` immediately after our own PUT. The dedicated `/api/saves/{id}/downloaded` endpoint upserts `last_synced_at = save.updated_at` so the computed `is_current` flips back to `true` for us.
 4. **Update local state**: `_do_upload_save` records `tracked_save_id`, `last_sync_hash`, `last_sync_server_updated_at`, and friends from the post-PUT response, leaving local state consistent with the now-newest server save.
 
-After this, the next `compute_sync_action` for our device picks `target_save` (now newest), our `is_current=true`, hash matches the baseline → `Skip(synced)`. Other devices on their next sync see `target_save` as newest with their own `is_current=false` → matrix row 5 (`Download`) → adopt our rollback. Cross-device propagation works without a dedicated rollback API.
+After this, the next `compute_sync_action` for our device picks `target_save` (now newest), our `is_current=true`, hash matches the baseline → `Skip(synced)`. Other devices on their next sync see `target_save` as newest with their own `is_current=false` → matrix row 5 (`Download`) → adopt our switch. Cross-device propagation works without a dedicated rollback API.
 
 ### Failure handling
 
-The flow is split into two persistence boundaries:
-
-- **Step 1 (download) succeeds, step 2 (PUT) fails**: state is mutated by the download; we return `{"status": "put_failed"}` and persist the state anyway. The local file and local state both point at the target version. Cross-device propagation is incomplete — other devices still see the original newest save. Calling `rollback_to_version` again is safe and idempotent: step 1 is already done, step 2 retries the PUT.
-- **Step 1 (download) fails**: state is not mutated; we return `{"status": "not_found"}` or surface the error. Local file is unchanged.
-
-Two gate checks run before the flow starts:
-
-- **Gate D — unsynced local changes**: if the local file's hash differs from `last_sync_hash` and `force` is `false`, return `{"status": "unsynced_changes"}`. The user must acknowledge that rolling back will discard their local edits.
-- **Gate F — tracked save missing on server**: if our `tracked_save_id` no longer exists in the server's slot list and `force` is `false`, return `{"status": "tracked_missing"}`. Protects against accidentally rolling back after an unrelated deletion changed which save we'd be operating against.
+- **Pre-flight `Conflict`**: switch never runs. Status: `conflict_blocked`. Local file untouched.
+- **Pre-flight non-conflict error**: switch never runs. Status: `preflight_failed`. Local file untouched.
+- **Step 1 (download) fails**: state is not mutated. Status: `not_found` (or surfaced error). Local file unchanged.
+- **Step 1 (download) succeeds, step 2 (PUT) fails**: state mutation from the download is persisted. Status: `put_failed`. Local file and local state both point at the target. Cross-device propagation is incomplete — other devices still see the original newest save. Calling `rollback_to_version` again is safe and idempotent: step 1 is already done, step 2 retries the PUT.
 
 ## RomM Save Sync API Behaviour
 
@@ -622,7 +636,7 @@ Location: `~/homebrew/data/decky-romm-sync/save_sync_state.json`
 | `saves.<id>.own_upload_ids` | array of integer | Save ids this device originally POSTed. Drives the `uploaded_by_us` indicator on the SAVES tab. |
 | `saves.<id>.last_sync_check_at` | ISO-8601 string / null | Timestamp of the most recent `_sync_rom_saves` run for this rom (regardless of whether files transferred). |
 | `saves.<id>.files` | object | Per-file sync state, keyed by filename (e.g. `"game.srm"`) |
-| `saves.<id>.files.<fn>.tracked_save_id` | integer / null | Most recent RomM save id this device tracked. Used by the rollback "Gate F" check and as a uploader-attribution hint; **not** consulted by `compute_sync_action` (the algorithm picks newest by `updated_at`). |
+| `saves.<id>.files.<fn>.tracked_save_id` | integer / null | Most recent RomM save id this device tracked. Used to exclude the active save from the Previous Versions dropdown and as an uploader-attribution hint; **not** consulted by `compute_sync_action` (the algorithm picks newest by `updated_at`). |
 | `saves.<id>.files.<fn>.last_sync_hash` | MD5 hex string | Hash of the save file at last sync. Drift baseline used by matrix rows 7/8/9/10/11/12. |
 | `saves.<id>.files.<fn>.last_sync_at` | ISO-8601 string | Timestamp of last successful sync. |
 | `saves.<id>.files.<fn>.last_sync_server_updated_at` | ISO-8601 string | Server's `updated_at` at last sync. |
