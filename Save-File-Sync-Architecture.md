@@ -384,7 +384,7 @@ A `Conflict` outcome from `compute_sync_action` (matrix row 12) is the only surf
 - **Use Server** → `resolveSyncConflict(rom_id, filename, "use_server")` → backend downloads the picked server save and overwrites local.
 - **Cancel** → pure UI close, no callable, no state mutation. The conflict re-fires on the next sync as long as the underlying state still produces matrix row 12.
 
-The modal is shown by `CustomPlayButton` during pre-launch sync and by `sessionManager` after post-exit sync. Both call `showSyncConflictModal(conflict)` which returns a Promise resolving to `"keep_local" | "use_server" | "cancel"`.
+The modal is shown by `CustomPlayButton` during pre-launch sync, and by `VersionHistoryPanel.handleRestore` (in `SavesTab`) when a version-restore pre-flight returns `conflict_blocked`. Both call `showSyncConflictModal(conflict)` which returns a Promise resolving to `"keep_local" | "use_server" | "cancel"`. After post-exit sync, `sessionManager` only fires a toast — the conflict re-surfaces in the modal at the next pre-launch.
 
 ### resolve_sync_conflict callable
 
@@ -400,7 +400,7 @@ The modal only accepts `keep_local` or `use_server`; `cancel` never reaches the 
 
 ### Why no defer state
 
-Earlier drafts persisted a `deferred` field in per-file state to suppress the modal on subsequent syncs until the server state changed. This was removed before merge: the conflict is already surface-on-demand (only shown during user-initiated launch or post-exit), and re-firing on the next launch is the desired behaviour — the user has just reopened the game and is in a position to decide. Self-healing is automatic: if another device pushes in the meantime, the picked server save changes and the matrix may produce Skip or Download instead of Conflict, dissolving the conflict without user input.
+Earlier drafts persisted a `deferred` field in per-file state to suppress the modal on subsequent syncs until the server state changed. This was removed before merge: the conflict is already surface-on-demand (only shown during a user-initiated launch), and re-firing on the next launch is the desired behaviour — the user has just reopened the game and is in a position to decide. Self-healing is automatic: if another device pushes in the meantime, the picked server save changes and the matrix may produce Skip or Download instead of Conflict, dissolving the conflict without user input.
 
 ### Per-rom asyncio.Lock
 
@@ -523,7 +523,7 @@ Triggered automatically when a game stops (if `sync_after_exit` is enabled).
 1. `RegisterForAppLifetimeNotifications` fires with `bRunning: false`.
 2. `sessionManager` calls `recordSessionEnd(romId)` for playtime, then `postExitSync(romId)`.
 3. Backend runs `_sync_rom_saves`. For most rows the local file's hash will differ from `last_sync_hash` (the user just played), so the typical action is `Upload(PUT to picked.id)` — matrix row 9.
-4. If a `Conflict` is returned, the modal is surfaced via `showSyncConflictModal`. Cancel falls through; Keep Local / Use Server resolves and the next sync verifies.
+4. If a `Conflict` is returned, a toast notifies the user. The modal is **not** opened post-exit — the conflict re-fires at the next pre-launch sync, where the user resolves it via Keep Local / Use Server before launch.
 5. Toast notification shown on success or conflict.
 
 ### Manual sync all
@@ -533,7 +533,7 @@ User-initiated from the "Sync All Saves Now" button in Save Sync settings.
 1. Iterates all installed ROMs from the backend registry.
 2. For each ROM with sync state: runs `_sync_rom_saves`.
 3. Per-rom asyncio.Lock prevents collision with concurrent pre-launch / post-exit syncs.
-4. Reports total synced count and number of pending conflicts. Conflicts surface via the modal individually as the user opens each game's detail panel.
+4. Reports total synced count and number of pending conflicts. Conflicts surface via the modal individually at each game's next pre-launch sync.
 
 ### Get save status (read-only)
 

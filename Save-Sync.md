@@ -75,7 +75,7 @@ Three actions:
 - **Use Server** — downloads the server save and overwrites your local file.
 - **Cancel** — dismisses the modal without changing anything. The conflict will reappear on the next sync as long as both sides still differ. If another device pushes an update in the meantime, the situation may resolve automatically (your unchanged local file gets the new version) and the modal won't reappear.
 
-The modal blocks the action that triggered it (Play, post-exit sync) until you choose. There is no longer a separate "pending conflicts" list on the settings page — conflicts are always resolved at the moment of the sync that detected them.
+The modal blocks the Play action until you choose. If a post-exit sync detects a conflict you'll see a toast — the modal opens the next time you tap Play, where it blocks launch until resolved. There is no longer a separate "pending conflicts" list on the settings page.
 
 ## Core Switch Warning
 
