@@ -80,6 +80,20 @@ Arrow direction: depends-on (A -> B means A uses B).
 | `protocols.py`          | ~200   | Protocol interfaces (14+ typed Protocols — adapter, cross-service, infrastructure) |
 | `_util.py`              | ~30    | Shared service utilities (run_api_sync)                     |
 
+#### DownloadService notes
+
+RomM exposes three mutually exclusive file-layout flags on every ROM detail. They control how the server stores files and how the API serves them. The plugin maps each layout to a local on-disk path:
+
+| RomM flag                  | RomM server layout                            | What `fs_name` is | Plugin local layout                                        |
+| -------------------------- | --------------------------------------------- | ----------------- | ---------------------------------------------------------- |
+| `has_simple_single_file`   | `roms/<platform>/<file>` — one file, flat     | the filename      | flat in platform folder: `roms/<platform>/<file>`          |
+| `has_nested_single_file`   | `roms/<platform>/<folder>/<file>` — one file in a per-game folder | the **folder** name | flat in platform folder: `roms/<platform>/<file>`          |
+| `has_multiple_files`       | per-game folder with multiple files (multi-disc, BIN+CUE, etc.) | the ZIP/folder name | extracted into per-game subfolder: `roms/<platform>/<fs_name_no_ext>/...` |
+
+**`has_nested_single_file` quirk**: `fs_name` is the parent folder name, not the filename. The actual filename with extension lives in `files[0].file_name`. The plugin reads from `files[0].file_name` so the downloaded ROM lands with the correct extension (e.g. `Game.chd`, not the extension-less folder name `Game`). The defensive helper `_resolve_local_file_name` falls back to `fs_name` and warns if `files` is empty or missing.
+
+**Why nested-single is flattened locally**: a nested-single-file ROM has no sidecars by definition — RomM would mark it `has_multiple_files` if any companion files existed. The parent folder adds no value at the local layer, so the plugin drops it and stores the ROM directly in the platform folder, matching the simple-single-file layout. Multi-file ROMs keep their per-game subfolder because they contain multiple related files that belong together.
+
 ### Adapters (`py_modules/adapters/`)
 
 | Module                    | Lines | Domain                                              |
