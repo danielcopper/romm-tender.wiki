@@ -123,7 +123,6 @@ py_modules/
     retrodeck_config.py              # RetroDECK path resolution (roms, saves, BIOS)
     state_migrations.py              # Schema migration functions for state files
     bios.py                          # BIOS status formatting and computation
-    save_conflicts.py                # Save file conflict detection and resolution logic
     rom_files.py                     # ROM file format logic (M3U generation, launch file detection)
     shortcut_data.py                 # Shortcut data building (registry entries, shortcut dicts)
     sync_state.py                    # SyncState enum for sync lifecycle
