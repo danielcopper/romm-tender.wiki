@@ -661,16 +661,14 @@ Conflicts are no longer persisted. They are returned ephemerally from `_sync_rom
 
 ### Legacy field migration
 
-`init_state` performs idempotent in-memory migrations every time the plugin loads. Two legacy fields are stripped on read; they will disappear from disk on the next `save_state` call:
+`_migrate_loaded_state` performs idempotent in-memory migrations every time the plugin loads. It runs from `load_state` after the disk merge — necessary because `load_state` does `dict.update` on the `settings` block, so orphan keys would otherwise survive forever. Each strip below disappears from disk on the next `save_state` call:
 
 - **`saves.<id>.active_core`** → renamed to `saves.<id>.last_synced_core` (per-game).
 - **`saves.<id>.files.<fn>.dismissed_newer_save_id`** → dropped. Was used by the removed newer-in-slot detection. Users upgrading from v0.15.x and earlier may have this field; it's silently removed.
+- **`settings.conflict_mode`** → dropped. The `ask_me` / `prefer_local` / `prefer_remote` setting was removed in v0.18.x; conflicts are now always surfaced via the conflict modal.
+- **`settings.clock_skew_tolerance_sec`** → dropped. The newest-wins matrix model in v0.16.x made the tolerance window irrelevant; comparisons are exact.
 
 The dropped `pending_conflicts`, `dismissed_saves_state`, and other obsolete sync-state fields are simply not loaded. They never appear in the in-memory dict, and the next state write produces a clean file.
-
-### Settings fields not driving behaviour
-
-`settings.conflict_mode` (`"ask_me" | "newest_wins" | "always_upload" | "always_download"`) and `settings.clock_skew_tolerance_sec` are still read and persisted for backwards compatibility with users upgrading from v0.15.x. Neither value influences `compute_sync_action` — the new model is single-mode (newest-wins with hash-divergence guard). The Settings UI dropdown is being kept for now so existing users do not see a regression in their settings page; the UI no longer affects sync behaviour and will be removed in a follow-up cleanup.
 
 ## Session Detection
 

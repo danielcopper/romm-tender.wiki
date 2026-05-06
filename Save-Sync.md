@@ -38,7 +38,7 @@ Standalone emulator saves (PCSX2, DuckStation, Dolphin, PPSSPP, melonDS, etc.) a
 
 Open **Save Sync** from the main QAM page to configure sync behavior.
 
-[Screenshot: Save Sync settings page showing auto-sync toggles and conflict mode dropdown]
+[Screenshot: Save Sync settings page showing auto-sync toggles]
 
 ### Auto Sync
 
@@ -47,13 +47,11 @@ Open **Save Sync** from the main QAM page to configure sync behavior.
 
 ### When saves conflict
 
-The plugin uses a single, automatic resolution policy. There's no longer a mode dropdown to configure:
+The plugin uses a single, automatic resolution policy:
 
 - **Newest server save in your slot wins** by default. If your local save hasn't changed since the last successful sync, the server version is downloaded silently.
 - **Your local edits push automatically** when the server still considers your device up-to-date — for example, you played offline and no other device synced in the meantime.
 - **A conflict modal appears only when both sides changed** since the last sync. You pick which version to keep.
-
-> **Note:** The "When saves conflict" dropdown still appears in the settings UI for compatibility with older versions, but the selected mode no longer affects sync behaviour. It will be removed in a future release.
 
 Tap **Sync All Saves Now** to sync saves for all installed ROMs at once. This is useful for:
 - Bulk backup before uninstalling ROMs
