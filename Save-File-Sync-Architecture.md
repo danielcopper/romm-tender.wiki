@@ -124,7 +124,7 @@ Two discriminators drive the branch:
 | `Upload(target_save_id=None)` | POST a new save to the slot. Server assigns an ID; we record it in state. |
 | `Upload(target_save_id=int)` | PUT to the existing save id (re-upload). Used when our offline edits need to land on the existing server save. |
 | `Download(server_save)` | GET save content, overwrite local file, update sync state. |
-| `Conflict(server_save)` | Surface a `SyncConflict` to the frontend. The user resolves via `resolve_sync_conflict(rom_id, filename, action)`. |
+| `Conflict(server_save)` | Surface a `SyncConflict` to the frontend. The user resolves via `resolve_sync_conflict(rom_id, filename, server_save_id, action)`. |
 
 `Skip(adopt_baseline=True)` is recorded both from the mutating sync path (`_sync_rom_saves`) and the read-only status path (`_get_save_status_io`). The alternative — only writing the baseline from the mutating path — would leave state incomplete forever for users who only ever open the game-detail panel.
 
@@ -388,11 +388,12 @@ The modal is shown by `CustomPlayButton` during pre-launch sync, and by `Version
 
 ### resolve_sync_conflict callable
 
-`SaveService.resolve_sync_conflict(rom_id, filename, action)` — the async callable wired in `main.py`:
+`SaveService.resolve_sync_conflict(rom_id, filename, server_save_id, action)` — the async callable wired in `main.py`:
 
 1. Acquires the per-rom asyncio.Lock so no other sync operation for this rom can race.
-2. Fetches a fresh server-saves list and re-picks the newest in the active slot. Required because the conflict's `server_save_id` may have been superseded between detection and resolve (long-lived modal, network delay, another device pushed in the meantime).
-3. Dispatches:
+2. Fetches a fresh server-saves list and re-picks the newest in the active slot.
+3. **Round-trips `server_save_id`**: the caller passes the id the user was shown in the modal. If the freshly-picked head's id doesn't match, a third device has uploaded a newer save into the slot between the modal opening and the click. The backend returns `{success: False, error_code: "stale_conflict", message: ...}` instead of dispatching — silently PUTting local content over the third device's work would be a write-loss. The frontend surfaces an error and the user cancels + retries; the next sync re-evaluates the matrix with the fresh head.
+4. Dispatches:
    - `keep_local` → `_apply_resolve_keep_local` reads the server save's content hash. If it matches local (rare, but possible — both devices ended up at the same content via different paths), the server's id is adopted into state without re-uploading. Otherwise the local file is PUT to the picked save id, then `confirm_download` registers our device as `is_current=true`.
    - `use_server` → `_apply_resolve_use_server` downloads the picked save and writes it to the local path.
 
